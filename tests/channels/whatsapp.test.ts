@@ -56,6 +56,16 @@ describe('whatsapp channel', () => {
     if (!r.ok) expect(r.error).toContain(String(code));
   });
 
+  it.each([132000, 132005, 132012, 131008, 131047])('treats 4xx code %i as permanent', async (code) => {
+    const ch = createWhatsAppChannel({ graphVersion: 'v23.0', fetch: fakeFetch(400, { error: { code, message: 'x' } }).fn });
+    expect(await ch.sendText(creds, '+5511999999999', 'a')).toMatchObject({ ok: false, permanent: true });
+  });
+
+  it.each([4, 80007, 130429, 131056])('treats throttling code %i as temporary', async (code) => {
+    const ch = createWhatsAppChannel({ graphVersion: 'v23.0', fetch: fakeFetch(400, { error: { code, message: 'x' } }).fn });
+    expect(await ch.sendText(creds, '+5511999999999', 'a')).toMatchObject({ ok: false, permanent: false });
+  });
+
   it('parseWebhook returns every message and status', () => {
     const items = parseWebhook(batch);
     expect(items).toHaveLength(3);

@@ -111,4 +111,11 @@ describe('handleNotify', () => {
     await handleNotify(deps, { eventRowId: s.eventRowId });
     expect(ch.calls).toHaveLength(1);
   });
+
+  it('marks the event failed on the last attempt instead of leaving it stuck', async () => {
+    const s = await setup({ optIn: true });
+    const ch = fakeChannel({ ok: false, permanent: false, error: 'meta 503' });
+    await expect(handleNotify(makeDeps(db.pool, { channel: ch, now: () => NOW }), { eventRowId: s.eventRowId }, { lastAttempt: true })).resolves.toBeUndefined();
+    expect(await status(s.eventRowId)).toEqual({ status: 'failed', error: 'meta 503' });
+  });
 });

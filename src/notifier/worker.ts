@@ -11,7 +11,7 @@ async function finish(deps: Deps, id: string, status: 'sent' | 'skipped' | 'fail
   await deps.pool.query('UPDATE events SET status=$2, error=$3 WHERE id=$1', [id, status, error]);
 }
 
-export async function handleNotify(deps: Deps, job: { eventRowId: string }): Promise<void> {
+export async function handleNotify(deps: Deps, job: { eventRowId: string }, opts: { lastAttempt?: boolean } = {}): Promise<void> {
   const r = await deps.pool.query('SELECT * FROM events WHERE id=$1', [job.eventRowId]);
   const ev = r.rows[0];
   if (!ev || ev.status !== 'received') return;
@@ -47,7 +47,7 @@ export async function handleNotify(deps: Deps, job: { eventRowId: string }): Pro
     : await deps.channel.sendTemplate(creds, recipient(contact), tpl.waTemplateName, tpl.language, params);
 
   if (!res.ok) {
-    if (res.permanent) return finish(deps, ev.id, 'failed', res.error);
+    if (res.permanent || opts.lastAttempt) return finish(deps, ev.id, 'failed', res.error);
     throw new TemporaryError(res.error);
   }
 

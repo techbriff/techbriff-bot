@@ -23,8 +23,10 @@ const deps: Deps = {
   now: () => new Date(),
 };
 
-await boss.work<{ eventRowId: string }>(QUEUES.notify, { localConcurrency: 4 }, async (jobs) => {
-  for (const job of jobs) await handleNotify(deps, job.data);
+await boss.work(QUEUES.notify, { localConcurrency: 4, includeMetadata: true }, async (jobs) => {
+  for (const job of jobs) {
+    await handleNotify(deps, job.data as { eventRowId: string }, { lastAttempt: job.retryCount >= job.retryLimit });
+  }
 });
 
 await boss.work<{ tenantId: string; contactId: string; messageId: string }>(

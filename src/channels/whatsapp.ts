@@ -2,7 +2,8 @@ import type { Channel, SendResult, WaCreds } from './channel.js';
 import { verifySha256 } from '../lib/hmac.js';
 import { normalizePhone } from '../lib/phone.js';
 
-const PERMANENT_CODES = new Set([190, 131026, 132001, 131051, 131009, 100, 10, 200]);
+// Limites de envio da Meta: tentar de novo mais tarde resolve. Qualquer outro 4xx é definitivo.
+const THROTTLE_CODES = new Set([4, 80007, 130429, 131056]);
 
 export function createWhatsAppChannel(opts: { graphVersion: string; fetch?: typeof fetch }): Channel {
   const f = opts.fetch ?? fetch;
@@ -23,7 +24,7 @@ export function createWhatsAppChannel(opts: { graphVersion: string; fetch?: type
     if (res.ok && body?.messages?.[0]?.id) return { ok: true, wamid: body.messages[0].id };
     const code = Number(body?.error?.code);
     const msg = `meta ${res.status} code ${Number.isFinite(code) ? code : '?'}: ${body?.error?.message ?? 'erro desconhecido'}`;
-    const permanent = PERMANENT_CODES.has(code) || (res.status >= 400 && res.status < 500 && res.status !== 429 && !Number.isFinite(code));
+    const permanent = code === 190 || (res.status >= 400 && res.status < 500 && res.status !== 429 && !THROTTLE_CODES.has(code));
     return { ok: false, permanent, error: msg };
   }
 
