@@ -36,7 +36,7 @@ Em desenvolvimento: `npm run dev`.
 
 O repositório tem um `render.yaml`. No Render: New → Blueprint → escolha este repositório. O Render gera `ENCRYPTION_KEY` e `ADMIN_TOKEN` sozinho e pede o resto:
 
-- `DATABASE_URL`: string de conexão do Supabase (Project Settings → Database → Connection string, modo **Session pooler**, porta 5432), com `?sslmode=require` no final.
+- `DATABASE_URL`: string de conexão do Supabase (Project Settings → Database → Connection string, modo **Session pooler**, porta 5432), com `?uselibpqcompat=true&sslmode=require` no final (com só `sslmode=require` o driver `pg` exige verificar o certificado do Supabase e a conexão falha).
 - `META_APP_SECRET`: App Settings → Básico → Chave secreta do app.
 - `META_VERIFY_TOKEN`: qualquer texto que você inventar; o mesmo vai na tela de webhook da Meta.
 - `GEMINI_API_KEY` e `GEMINI_MODEL` (um modelo Flash disponível no plano gratuito).
