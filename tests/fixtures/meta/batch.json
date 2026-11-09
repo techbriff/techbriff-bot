@@ -1,0 +1,25 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "WABA",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": { "display_phone_number": "551130000000", "phone_number_id": "PNID" },
+            "contacts": [{ "profile": { "name": "Ana" }, "wa_id": "5511999999999" }],
+            "messages": [
+              { "from": "5511999999999", "id": "wamid.IN1", "timestamp": "1762700000", "type": "text", "text": { "body": "cadê meu pedido?" } },
+              { "from": "5511999999999", "id": "wamid.IN2", "timestamp": "1762700001", "type": "audio", "audio": { "id": "a1" } }
+            ],
+            "statuses": [
+              { "id": "wamid.OUT1", "status": "delivered", "timestamp": "1762700002", "recipient_id": "5511999999999" }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { createWhatsAppChannel, parseWebhook, verifyMetaSignature } from '../../src/channels/whatsapp.js';
+import { signSha256 } from '../../src/lib/hmac.js';
+
+const creds = { phoneNumberId: 'PNID', accessToken: 'TOK' };
+const batch = JSON.parse(readFileSync(new URL('../fixtures/meta/batch.json', import.meta.url), 'utf8'));
+
+function fakeFetch(status: number, body: unknown) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fn = (async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify(body), { status });
+  }) as unknown as typeof fetch;
+  return { fn, calls };
+}
+
+describe('whatsapp channel', () => {
+  it('sendText posts the right request and returns wamid', async () => {
+    const f = fakeFetch(200, { messages: [{ id: 'wamid.X' }] });
+    const ch = createWhatsAppChannel({ graphVersion: 'v23.0', fetch: f.fn });
+    const r = await ch.sendText(creds, '+5511999999999', 'olá');
+    expect(r).toEqual({ ok: true, wamid: 'wamid.X' });
+    expect(f.calls[0].url).toBe('https://graph.facebook.com/v23.0/PNID/messages');
+    expect((f.calls[0].init.headers as Record<string, string>).Authorization).toBe('Bearer TOK');
+    expect(JSON.parse(f.calls[0].init.body as string)).toEqual({
+      messaging_product: 'whatsapp', to: '5511999999999', type: 'text', text: { body: 'olá' },
+    });
+  });
+
+  it('sendTemplate sends body parameters', async () => {
+    const f = fakeFetch(200, { messages: [{ id: 'wamid.T' }] });
+    const ch = createWhatsAppChannel({ graphVersion: 'v23.0', fetch: f.fn });
+    await ch.sendTemplate(creds, '+5511999999999', 'pedido_saiu', 'pt_BR', ['123', '20 min']);
+    const body = JSON.parse(f.calls[0].init.body as string);
+    expect(body.type).toBe('template');
+    expect(body.template).toEqual({
+      name: 'pedido_saiu',
+      language: { code: 'pt_BR' },
+      components: [{ type: 'body', parameters: [{ type: 'text', text: '123' }, { type: 'text', text: '20 min' }] }],
+    });
+  });
+
+  it('classifies temporary errors', async () => {
+    const ch = createWhatsAppChannel({ graphVersion: 'v23.0', fetch: fakeFetch(500, { error: { code: 1, message: 'x' } }).fn });
+    const r = await ch.sendText(creds, '+5511999999999', 'a');
+    expect(r).toMatchObject({ ok: false, permanent: false });
+    const net = createWhatsAppChannel({ graphVersion: 'v23.0', fetch: (async () => { throw new Error('ECONNRESET'); }) as any });
+    expect(await net.sendText(creds, '+5511999999999', 'a')).toMatchObject({ ok: false, permanent: false });
+  });
+
+  it.each([190, 131026, 132001])('classifies code %i as permanent', async (code) => {
+    const ch = createWhatsAppChannel({ graphVersion: 'v23.0', fetch: fakeFetch(400, { error: { code, message: 'boom' } }).fn });
+    const r = await ch.sendText(creds, '+5511999999999', 'a');
+    expect(r).toMatchObject({ ok: false, permanent: true });
+    if (!r.ok) expect(r.error).toContain(String(code));
+  });
+
+  it('parseWebhook returns every message and status', () => {
+    const items = parseWebhook(batch);
+    expect(items).toHaveLength(3);
+    expect(items[0]).toMatchObject({ kind: 'message', phoneNumberId: 'PNID', from: '+5511999999999', wamid: 'wamid.IN1', name: 'Ana', text: 'cadê meu pedido?', type: 'text' });
+    expect(items[1]).toMatchObject({ kind: 'message', text: null, type: 'audio' });
+    expect(items[2]).toMatchObject({ kind: 'status', wamid: 'wamid.OUT1', status: 'delivered', error: null });
+    expect(parseWebhook({})).toEqual([]);
+    expect(parseWebhook(null)).toEqual([]);
+  });
+
+  it('verifyMetaSignature checks the raw body', () => {
+    const raw = Buffer.from(JSON.stringify(batch));
+    expect(verifyMetaSignature(raw, 'sec', signSha256(raw, 'sec'))).toBe(true);
+    expect(verifyMetaSignature(Buffer.from('x'), 'sec', signSha256(raw, 'sec'))).toBe(false);
+  });
+});
