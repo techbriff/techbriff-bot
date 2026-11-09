@@ -4,6 +4,7 @@ import type { PgBoss } from 'pg-boss';
 import type { Config } from './config.js';
 import type { Channel } from './channels/channel.js';
 import type { AiClient } from './ai/types.js';
+import { ingestRoutes } from './ingest/routes.js';
 
 export type Deps = {
   pool: pg.Pool;
@@ -36,6 +37,7 @@ export function buildServer(deps: Deps): FastifyInstance {
   });
 
   app.get('/health', async () => ({ ok: true }));
+  ingestRoutes(app, deps);
 
   return app;
 }
