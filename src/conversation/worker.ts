@@ -4,7 +4,7 @@ import { getContact, isHuman, setHuman, recipient, type Contact } from '../conta
 import { getMessage, insertMessage, recentMessages } from '../messages/repo.js';
 import { buildTools } from '../tools/index.js';
 import { buildSystemPrompt } from './prompt.js';
-import { checkLimits } from './limits.js';
+import { isPhoneLimited, consumeAiQuota } from './limits.js';
 import type { ChatTurn } from '../ai/types.js';
 
 export const FALLBACK_TEXT = 'Já vou verificar e te respondo em instantes.';
@@ -98,10 +98,7 @@ async function respond(
   now: Date,
   ctx: Ctx,
 ): Promise<void> {
-  if (msg.type !== 'text' || !msg.body) return reply(deps, tenant, contact, MEDIA_TEXT, ctx);
-
-  const limit = await checkLimits(deps.pool, tenant, contact, now);
-  if (limit === 'phone_limit') {
+  if (await isPhoneLimited(deps.pool, contact, now)) {
     const r = await deps.pool.query(
       `UPDATE contacts SET phone_limit_notice_at = $2 WHERE id = $1
        AND (phone_limit_notice_at IS NULL OR phone_limit_notice_at < $3) RETURNING id`,
@@ -110,7 +107,8 @@ async function respond(
     if (r.rowCount) await reply(deps, tenant, contact, PHONE_LIMIT_TEXT, ctx);
     return;
   }
-  if (limit === 'tenant_limit') {
+  if (msg.type !== 'text' || !msg.body) return reply(deps, tenant, contact, MEDIA_TEXT, ctx);
+  if (!(await consumeAiQuota(deps.pool, tenant, now))) {
     await reply(deps, tenant, contact, FALLBACK_TEXT, ctx);
     return handoff(deps, tenant, contact, 'limite diário de respostas automáticas atingido');
   }

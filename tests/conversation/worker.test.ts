@@ -202,4 +202,14 @@ describe('handleInbound', () => {
     const f = await db.pool.query("SELECT type, status, error FROM events WHERE tenant_id=$1", [s.t.id]);
     expect(f.rows).toEqual([{ type: 'handoff.alert', status: 'failed', error: 'meta 400 code 131047: fora da janela' }]);
   });
+
+  it('applies the phone limit to media floods too', async () => {
+    const s = await setup({ type: 'image', body: null });
+    for (let i = 0; i < 25; i++) {
+      await insertMessage(db.pool, { tenantId: s.t.id, contactId: s.c.id, direction: 'in', kind: 'text', type: 'image', status: 'received', createdAt: new Date(NOW.getTime() - (i + 1) * 1000) });
+    }
+    const ch = fakeChannel();
+    await handleInbound(makeDeps(db.pool, { channel: ch, now: () => NOW }), s.job);
+    expect(ch.calls.map((c) => c.body)).not.toContain(MEDIA_TEXT);
+  });
 });

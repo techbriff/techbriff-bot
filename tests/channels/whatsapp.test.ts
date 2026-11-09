@@ -81,4 +81,18 @@ describe('whatsapp channel', () => {
     expect(verifyMetaSignature(raw, 'sec', signSha256(raw, 'sec'))).toBe(true);
     expect(verifyMetaSignature(Buffer.from('x'), 'sec', signSha256(raw, 'sec'))).toBe(false);
   });
+
+  it('maps button and interactive replies to text and drops reactions and system messages', () => {
+    const body = { entry: [{ changes: [{ value: { metadata: { phone_number_id: 'P' }, messages: [
+      { from: '5511999999999', id: 'b1', timestamp: '1', type: 'button', button: { text: 'Confirmar', payload: 'x' } },
+      { from: '5511999999999', id: 'i1', timestamp: '1', type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'y', title: 'Sim' } } },
+      { from: '5511999999999', id: 'i2', timestamp: '1', type: 'interactive', interactive: { type: 'list_reply', list_reply: { id: 'z', title: 'Pedido 7' } } },
+      { from: '5511999999999', id: 'r1', timestamp: '1', type: 'reaction', reaction: { emoji: '👍' } },
+      { from: '5511999999999', id: 's1', timestamp: '1', type: 'system', system: {} },
+      { from: '5511999999999', id: 'u1', timestamp: '1', type: 'unsupported' },
+    ] } }] }] };
+    expect(parseWebhook(body).map((m: any) => [m.wamid, m.type, m.text])).toEqual([
+      ['b1', 'text', 'Confirmar'], ['i1', 'text', 'Sim'], ['i2', 'text', 'Pedido 7'],
+    ]);
+  });
 });

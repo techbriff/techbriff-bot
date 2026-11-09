@@ -54,6 +54,14 @@ export type WebhookItem =
   | { kind: 'status'; phoneNumberId: string; wamid: string; status: 'sent' | 'delivered' | 'read' | 'failed'; error: string | null };
 
 const STATUSES = new Set(['sent', 'delivered', 'read', 'failed']);
+const IGNORED_TYPES = new Set(['reaction', 'system', 'unsupported', 'ephemeral', 'request_welcome']);
+
+function textOf(m: any): string | null {
+  if (m.type === 'text') return m.text?.body ?? null;
+  if (m.type === 'button') return m.button?.text ?? null;
+  if (m.type === 'interactive') return m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? null;
+  return null;
+}
 
 export function parseWebhook(body: unknown): WebhookItem[] {
   const out: WebhookItem[] = [];
@@ -67,6 +75,7 @@ export function parseWebhook(body: unknown): WebhookItem[] {
       const names = new Map<string, string>();
       for (const c of v.contacts ?? []) if (c?.wa_id) names.set(c.wa_id, c.profile?.name ?? null);
       for (const m of v.messages ?? []) {
+        if (IGNORED_TYPES.has(m?.type)) continue;
         const from = m?.from ? normalizePhone(String(m.from)) : null;
         if (!from || !m.id) {
           console.warn('[webhook] mensagem ignorada: remetente inválido', { from: m?.from, wamid: m?.id });
@@ -74,7 +83,7 @@ export function parseWebhook(body: unknown): WebhookItem[] {
         }
         out.push({
           kind: 'message', phoneNumberId: pnid, from, waId: String(m.from), wamid: m.id, name: names.get(m.from) ?? null,
-          text: m.type === 'text' ? (m.text?.body ?? null) : null, type: m.type ?? 'unknown',
+          text: textOf(m), type: textOf(m) !== null ? 'text' : (m.type ?? 'unknown'),
           timestamp: new Date(Number(m.timestamp) * 1000),
         });
       }
