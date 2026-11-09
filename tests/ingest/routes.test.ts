@@ -9,7 +9,7 @@ let db: Awaited<ReturnType<typeof startTestDb>>;
 beforeAll(async () => { db = await startTestDb(); });
 afterAll(async () => { await db.stop(); });
 
-function post(app: any, tenantId: string, body: object, secret = 'hook-secret') {
+function post(app: any, tenantId: string, body: object, secret = 'hook-secret-0123456') {
   const payload = JSON.stringify(body);
   return app.inject({
     method: 'POST', url: '/events', payload,

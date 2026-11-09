@@ -91,9 +91,12 @@ Headers: `X-Techbriff-Tenant: <tenantId>`, `X-Techbriff-Signature: sha256=<hmac 
   "type": "order.dispatched",
   "phone": "+5511999999999",
   "occurredAt": "2026-11-09T15:00:00Z",
+  "optIn": true,
   "data": { "orderNumber": "123", "eta": "20 min" }
 }
 ```
+
+`optIn` (opcional): `true` quando o cliente aceitou receber avisos pelo WhatsApp no app (ex.: no checkout). Sem opt-in registrado — por esse campo ou por o cliente já ter mandado mensagem ao número — o aviso é ignorado.
 
 Respostas: `202` aceito (inclusive duplicado), `401` assinatura inválida, `422` payload inválido.
 

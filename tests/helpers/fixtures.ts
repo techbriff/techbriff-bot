@@ -12,7 +12,7 @@ export function tenantInput(over: Partial<Omit<Tenant, 'id'>> = {}): Omit<Tenant
     waAccessToken: 'token-secreto',
     appApiUrl: 'https://app.test',
     appApiKey: 'app-key',
-    appWebhookSecret: 'hook-secret',
+    appWebhookSecret: 'hook-secret-0123456',
     faq: 'Abrimos das 18h às 23h.',
     handoffPhone: '+5511988887777',
     aiDailyLimit: 500,
