@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { startTestDb } from '../helpers/db.js';
-import { makeTenant, tenantInput } from '../helpers/fixtures.js';
+import { makeTenant, tenantInput, KEY } from '../helpers/fixtures.js';
+import { getTenant } from '../../src/tenants/repo.js';
 import { makeDeps } from '../helpers/app.js';
 import { buildServer } from '../../src/server.js';
 import { getTemplate } from '../../src/notifier/templates.js';
@@ -55,6 +56,47 @@ describe('admin', () => {
     expect(r.statusCode).toBe(200);
     const items = r.json().items;
     expect(items.map((i: any) => [i.kind, i.error])).toEqual(expect.arrayContaining([['event', 'template_not_configured'], ['message', 'meta 500']]));
+  });
+});
+
+describe('admin — tenant updates', () => {
+  it('PATCH updates FAQ and rotates the token, re-encrypted, without echoing secrets', async () => {
+    const t = await makeTenant(db.pool);
+    const app = buildServer(makeDeps(db.pool));
+    const r = await app.inject({ method: 'PATCH', url: `/admin/tenants/${t.id}`, headers: auth, payload: { faq: 'Novo horário: 17h', waAccessToken: 'token-novo' } });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().faq).toBe('Novo horário: 17h');
+    expect(r.json().waAccessToken).toBeUndefined();
+    const back = await getTenant(db.pool, KEY, t.id);
+    expect(back?.waAccessToken).toBe('token-novo');
+    expect(back?.appApiKey).toBe('app-key');
+    const raw = await db.pool.query('SELECT wa_access_token FROM tenants WHERE id=$1', [t.id]);
+    expect(raw.rows[0].wa_access_token).not.toContain('token-novo');
+  });
+
+  it('PATCH leaves fields that were not sent untouched', async () => {
+    const t = await makeTenant(db.pool, { active: false, aiDailyLimit: 50, faq: 'antigo', handoffPhone: null });
+    const app = buildServer(makeDeps(db.pool));
+    await app.inject({ method: 'PATCH', url: `/admin/tenants/${t.id}`, headers: auth, payload: { name: 'Renomeado' } });
+    const back = await getTenant(db.pool, KEY, t.id);
+    expect(back).toMatchObject({ name: 'Renomeado', active: false, aiDailyLimit: 50, faq: 'antigo', handoffPhone: null });
+  });
+
+  it('PATCH rejects bad fields and unknown tenants', async () => {
+    const t = await makeTenant(db.pool);
+    const app = buildServer(makeDeps(db.pool));
+    expect((await app.inject({ method: 'PATCH', url: `/admin/tenants/${t.id}`, headers: auth, payload: { appApiUrl: 'nao-url' } })).statusCode).toBe(422);
+    expect((await app.inject({ method: 'PATCH', url: '/admin/tenants/00000000-0000-0000-0000-000000000000', headers: auth, payload: { faq: 'x' } })).statusCode).toBe(404);
+  });
+
+  it('GET /admin/tenants lists tenants without secrets', async () => {
+    await makeTenant(db.pool, { name: 'Listado' });
+    const app = buildServer(makeDeps(db.pool));
+    const r = await app.inject({ url: '/admin/tenants', headers: auth });
+    expect(r.statusCode).toBe(200);
+    const item = r.json().items.find((x: any) => x.name === 'Listado');
+    expect(item).toBeTruthy();
+    expect(item.waAccessToken).toBeUndefined();
   });
 });
 

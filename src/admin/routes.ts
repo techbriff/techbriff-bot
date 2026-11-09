@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { timingSafeEqual } from 'node:crypto';
 import type { Deps } from '../server.js';
-import { createTenant, getTenant, type Tenant } from '../tenants/repo.js';
+import { createTenant, getTenant, updateTenant, listTenants, type Tenant } from '../tenants/repo.js';
 import { upsertTemplate } from '../notifier/templates.js';
 import { EVENT_TYPES } from '../ingest/events.js';
 import { normalizePhone } from '../lib/phone.js';
@@ -21,6 +21,21 @@ const tenantBody = z.object({
   aiDailyLimit: z.number().int().min(0).default(500),
   active: z.boolean().default(true),
 });
+
+const tenantPatch = z.object({
+  name: z.string().min(1),
+  appType: z.enum(['nham', 'habitae', 'vision']),
+  waPhoneNumberId: z.string().min(1),
+  waWabaId: z.string().min(1),
+  waAccessToken: z.string().min(1),
+  appApiUrl: z.string().url(),
+  appApiKey: z.string().min(1),
+  appWebhookSecret: z.string().min(16),
+  faq: z.string(),
+  handoffPhone: z.string().nullable(),
+  aiDailyLimit: z.number().int().min(0),
+  active: z.boolean(),
+}).partial().strict();
 
 const templateBody = z.object({
   waTemplateName: z.string().min(1),
@@ -53,6 +68,31 @@ export function adminRoutes(app: FastifyInstance, deps: Deps) {
       try {
         const t = await createTenant(deps.pool, deps.config.encryptionKey, { ...p.data, handoffPhone });
         return reply.code(201).send(publicTenant(t));
+      } catch (e: any) {
+        if (e?.code === '23505') return reply.code(409).send({ error: 'waPhoneNumberId_ja_cadastrado' });
+        throw e;
+      }
+    });
+
+    admin.get('/admin/tenants', async () => ({
+      items: (await listTenants(deps.pool, deps.config.encryptionKey)).map(publicTenant),
+    }));
+
+    admin.patch('/admin/tenants/:id', async (req, reply) => {
+      const { id } = req.params as { id: string };
+      const p = tenantPatch.safeParse(req.body ?? {});
+      if (!p.success) return reply.code(422).send({ error: 'payload_invalido', issues: p.error.issues.map((i) => i.path.join('.')) });
+      const patch = { ...p.data };
+      if (patch.handoffPhone) {
+        const n = normalizePhone(patch.handoffPhone);
+        if (!n) return reply.code(422).send({ error: 'handoffPhone_invalido' });
+        patch.handoffPhone = n;
+      }
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return reply.code(404).send({ error: 'tenant_nao_encontrado' });
+      try {
+        const t = await updateTenant(deps.pool, deps.config.encryptionKey, id, patch);
+        if (!t) return reply.code(404).send({ error: 'tenant_nao_encontrado' });
+        return publicTenant(t);
       } catch (e: any) {
         if (e?.code === '23505') return reply.code(409).send({ error: 'waPhoneNumberId_ja_cadastrado' });
         throw e;

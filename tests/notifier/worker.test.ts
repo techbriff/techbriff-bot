@@ -118,4 +118,34 @@ describe('handleNotify', () => {
     await expect(handleNotify(makeDeps(db.pool, { channel: ch, now: () => NOW }), { eventRowId: s.eventRowId }, { lastAttempt: true })).resolves.toBeUndefined();
     expect(await status(s.eventRowId)).toEqual({ status: 'failed', error: 'meta 503' });
   });
+
+  it('sends once even if two workers pick the same event at the same time', async () => {
+    const s = await setup({ optIn: true });
+    const ch = fakeChannel();
+    const deps = makeDeps(db.pool, { channel: ch, now: () => NOW });
+    await Promise.all([handleNotify(deps, { eventRowId: s.eventRowId }), handleNotify(deps, { eventRowId: s.eventRowId })]);
+    expect(ch.calls).toHaveLength(1);
+  });
+
+  it('does not resend when saving fails after Meta accepted the message', async () => {
+    const s = await setup({ optIn: true });
+    const ch = fakeChannel();
+    let broken = true;
+    const pool = new Proxy(db.pool, {
+      get(target, prop) {
+        if (prop === 'query') {
+          return (sql: string, params?: unknown[]) => {
+            if (broken && sql.startsWith('INSERT INTO messages')) { broken = false; return Promise.reject(new Error('db blip')); }
+            return target.query(sql, params as any);
+          };
+        }
+        return (target as any)[prop];
+      },
+    });
+    const deps = makeDeps(pool as any, { channel: ch, now: () => NOW });
+    await handleNotify(deps, { eventRowId: s.eventRowId }).catch(() => {});
+    await handleNotify(deps, { eventRowId: s.eventRowId }).catch(() => {});
+    expect(ch.calls).toHaveLength(1);
+    expect((await status(s.eventRowId)).status).toBe('sent');
+  });
 });

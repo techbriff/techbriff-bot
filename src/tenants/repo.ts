@@ -57,3 +57,34 @@ export async function getTenantByPhoneNumberId(pool: pg.Pool, key: Buffer, phone
   const r = await pool.query('SELECT * FROM tenants WHERE wa_phone_number_id = $1', [phoneNumberId]);
   return r.rows[0] ? map(r.rows[0], key) : null;
 }
+
+const COLUMNS: Record<keyof Omit<Tenant, 'id'>, string> = {
+  name: 'name', appType: 'app_type', waPhoneNumberId: 'wa_phone_number_id', waWabaId: 'wa_waba_id',
+  waAccessToken: 'wa_access_token', appApiUrl: 'app_api_url', appApiKey: 'app_api_key',
+  appWebhookSecret: 'app_webhook_secret', faq: 'faq', handoffPhone: 'handoff_phone',
+  aiDailyLimit: 'ai_daily_limit', active: 'active',
+};
+const SECRET = new Set(['waAccessToken', 'appApiKey', 'appWebhookSecret']);
+
+export async function updateTenant(
+  pool: pg.Pool,
+  key: Buffer,
+  id: string,
+  patch: Partial<Omit<Tenant, 'id'>>,
+): Promise<Tenant | null> {
+  const sets: string[] = [];
+  const values: unknown[] = [id];
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined || !(k in COLUMNS)) continue;
+    values.push(SECRET.has(k) ? encrypt(String(v), key) : v);
+    sets.push(`${COLUMNS[k as keyof typeof COLUMNS]} = $${values.length}`);
+  }
+  if (!sets.length) return getTenant(pool, key, id);
+  const r = await pool.query(`UPDATE tenants SET ${sets.join(', ')}, updated_at = now() WHERE id::text = $1 RETURNING *`, values);
+  return r.rows[0] ? map(r.rows[0], key) : null;
+}
+
+export async function listTenants(pool: pg.Pool, key: Buffer): Promise<Tenant[]> {
+  const r = await pool.query('SELECT * FROM tenants ORDER BY created_at');
+  return r.rows.map((x) => map(x, key));
+}
