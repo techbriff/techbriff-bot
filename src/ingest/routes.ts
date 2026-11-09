@@ -16,6 +16,7 @@ const body = z.object({
   type: z.string().min(1),
   phone: z.string().min(1),
   occurredAt: z.string().optional(),
+  optIn: z.boolean().optional(),
   data: z.record(z.string(), z.unknown()).default({}),
 });
 

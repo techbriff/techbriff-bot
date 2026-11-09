@@ -19,7 +19,7 @@ export function fakeChannel(result: SendResult | (() => SendResult) = { ok: true
   let n = 0;
   const res = () => {
     const r = typeof result === 'function' ? result() : result;
-    return r.ok ? { ok: true as const, wamid: r.wamid + '.' + ++n } : r;
+    return r.ok ? { ok: true as const, wamid: r.wamid + '.' + Math.random().toString(36).slice(2) + '.' + ++n } : r;
   };
   const ch: Channel & { calls: typeof calls } = {
     calls,
