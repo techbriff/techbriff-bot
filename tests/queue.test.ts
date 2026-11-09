@@ -13,7 +13,7 @@ describe('createQueue', () => {
       const q = await boss.getQueue(QUEUES.notify);
       expect(q?.retryLimit).toBe(5);
       expect(q?.retryBackoff).toBe(true);
-      expect(await boss.getQueue(QUEUES.inbound)).toBeTruthy();
+      expect((await boss.getQueue(QUEUES.inbound))?.retryLimit).toBe(2);
     } finally {
       await boss.stop({ graceful: false, wait: true });
     }

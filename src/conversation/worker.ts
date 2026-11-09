@@ -12,7 +12,10 @@ export const MEDIA_TEXT = 'Por enquanto eu só consigo ler mensagens de texto. P
 export const PHONE_LIMIT_TEXT = 'Recebi muitas mensagens seguidas. Aguarde um pouquinho que já te respondemos.';
 const HUMAN_MS = 12 * 3600_000;
 
-async function reply(deps: Deps, tenant: Tenant, contact: Contact, body: string) {
+type Ctx = { sent: boolean };
+
+async function reply(deps: Deps, tenant: Tenant, contact: Contact, body: string, ctx?: Ctx) {
+  if (ctx) ctx.sent = true;
   const res = await deps.channel.sendText({ phoneNumberId: tenant.waPhoneNumberId, accessToken: tenant.waAccessToken }, recipient(contact), body);
   await insertMessage(deps.pool, {
     tenantId: tenant.id, contactId: contact.id, direction: 'out', kind: 'text', body,
@@ -53,7 +56,41 @@ export async function handleInbound(deps: Deps, job: { tenantId: string; contact
   if (!tenant || !tenant.active || !contact || !msg) return;
   if (isHuman(contact, now)) return;
 
-  if (msg.type !== 'text' || !msg.body) return reply(deps, tenant, contact, MEDIA_TEXT);
+  // Rajada: se já chegou mensagem mais nova, o job dela responde tudo de uma vez.
+  const newer = await deps.pool.query(
+    "SELECT 1 FROM messages WHERE contact_id=$1 AND direction='in' AND created_at > $2 LIMIT 1",
+    [contact.id, msg.createdAt],
+  );
+  if (newer.rowCount) return;
+
+  // Idempotência: cada mensagem recebida é respondida no máximo uma vez.
+  const claim = await deps.pool.query(
+    'UPDATE messages SET handled_at = now() WHERE id = $1 AND handled_at IS NULL RETURNING id',
+    [msg.id],
+  );
+  if (!claim.rowCount) return;
+
+  const ctx: Ctx = { sent: false };
+  try {
+    await respond(deps, tenant, contact, msg, now, ctx);
+  } catch (e) {
+    if (!ctx.sent) {
+      await deps.pool.query('UPDATE messages SET handled_at = NULL WHERE id = $1', [msg.id]).catch(() => {});
+      throw e;
+    }
+    console.error('[inbound] erro depois de responder; sem retry para não duplicar', msg.id, e);
+  }
+}
+
+async function respond(
+  deps: Deps,
+  tenant: Tenant,
+  contact: Contact,
+  msg: NonNullable<Awaited<ReturnType<typeof getMessage>>>,
+  now: Date,
+  ctx: Ctx,
+): Promise<void> {
+  if (msg.type !== 'text' || !msg.body) return reply(deps, tenant, contact, MEDIA_TEXT, ctx);
 
   const limit = await checkLimits(deps.pool, tenant, contact, now);
   if (limit === 'phone_limit') {
@@ -62,11 +99,11 @@ export async function handleInbound(deps: Deps, job: { tenantId: string; contact
        AND (phone_limit_notice_at IS NULL OR phone_limit_notice_at < $3) RETURNING id`,
       [contact.id, now, new Date(now.getTime() - 3600_000)],
     );
-    if (r.rowCount) await reply(deps, tenant, contact, PHONE_LIMIT_TEXT);
+    if (r.rowCount) await reply(deps, tenant, contact, PHONE_LIMIT_TEXT, ctx);
     return;
   }
   if (limit === 'tenant_limit') {
-    await reply(deps, tenant, contact, FALLBACK_TEXT);
+    await reply(deps, tenant, contact, FALLBACK_TEXT, ctx);
     return handoff(deps, tenant, contact, 'limite diário de respostas automáticas atingido');
   }
 
@@ -83,9 +120,9 @@ export async function handleInbound(deps: Deps, job: { tenantId: string; contact
   );
 
   if (!result.ok) {
-    await reply(deps, tenant, contact, FALLBACK_TEXT);
+    await reply(deps, tenant, contact, FALLBACK_TEXT, ctx);
     return handoff(deps, tenant, contact, 'o assistente automático não conseguiu responder');
   }
-  await reply(deps, tenant, contact, result.text);
+  await reply(deps, tenant, contact, result.text, ctx);
   if (handoffReason) await handoff(deps, tenant, contact, handoffReason);
 }

@@ -6,8 +6,9 @@ export async function createQueue(url: string): Promise<PgBoss> {
   const boss = new PgBoss({ connectionString: url });
   boss.on('error', (e) => console.error('[pg-boss]', e));
   await boss.start();
-  for (const name of [QUEUES.notify, QUEUES.inbound, QUEUES.retention]) {
-    await boss.createQueue(name, { retryLimit: 5, retryBackoff: true, retryDelay: 5 });
-  }
+  await boss.createQueue(QUEUES.notify, { retryLimit: 5, retryBackoff: true, retryDelay: 5 });
+  // Respostas ficam velhas rápido; poucas tentativas e handler idempotente.
+  await boss.createQueue(QUEUES.inbound, { retryLimit: 2, retryBackoff: true, retryDelay: 2 });
+  await boss.createQueue(QUEUES.retention, { retryLimit: 1 });
   return boss;
 }

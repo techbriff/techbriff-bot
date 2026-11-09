@@ -137,4 +137,43 @@ describe('handleInbound', () => {
     await handleInbound(makeDeps(db.pool, { channel: ch, ai: fakeAi(async () => ok('oi')).ai, now: () => NOW }), s.job);
     expect(ch.calls[0].to).toBe('+554188887777');
   });
+
+  it('leaves a burst to the newest message job, which answers once with the full context', async () => {
+    const s = await setup();
+    const second = await insertMessage(db.pool, {
+      tenantId: s.t.id, contactId: s.c.id, direction: 'in', kind: 'text', body: 'é o pedido 7', wamid: 'wamid.burst' + seq,
+      status: 'received', createdAt: new Date(NOW.getTime() + 1000),
+    });
+    const ch = fakeChannel();
+    const a = fakeAi(async () => ok('Seu pedido 7 saiu.'));
+    const deps = makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW });
+    await handleInbound(deps, s.job);
+    expect(a.inputs).toHaveLength(0);
+    await handleInbound(deps, { ...s.job, messageId: second.id });
+    expect(a.inputs).toHaveLength(1);
+    expect(a.inputs[0].history.at(-1)).toEqual({ role: 'user', text: 'cadê meu pedido?\né o pedido 7' });
+    expect(ch.calls).toHaveLength(1);
+  });
+
+  it('never answers the same message twice (job retry)', async () => {
+    const s = await setup();
+    const ch = fakeChannel();
+    const a = fakeAi(async () => ok('oi'));
+    const deps = makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW });
+    await handleInbound(deps, s.job);
+    await handleInbound(deps, s.job);
+    expect(a.inputs).toHaveLength(1);
+    expect(ch.calls).toHaveLength(1);
+  });
+
+  it('releases the message for retry when it fails before anything is sent', async () => {
+    const s = await setup();
+    const ch = fakeChannel();
+    let calls = 0;
+    const a = fakeAi(async () => { if (++calls === 1) throw new Error('db blip'); return ok('oi'); });
+    const deps = makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW });
+    await expect(handleInbound(deps, s.job)).rejects.toThrow('db blip');
+    await handleInbound(deps, s.job);
+    expect(ch.calls).toEqual([{ kind: 'text', to: s.phone, body: 'oi' }]);
+  });
 });
