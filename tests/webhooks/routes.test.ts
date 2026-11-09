@@ -1,0 +1,82 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { startTestDb } from '../helpers/db.js';
+import { makeTenant } from '../helpers/fixtures.js';
+import { makeDeps, fakeBoss } from '../helpers/app.js';
+import { buildServer } from '../../src/server.js';
+import { signSha256 } from '../../src/lib/hmac.js';
+import { upsertContact } from '../../src/contacts/repo.js';
+import { insertMessage } from '../../src/messages/repo.js';
+
+let db: Awaited<ReturnType<typeof startTestDb>>;
+beforeAll(async () => { db = await startTestDb(); });
+afterAll(async () => { await db.stop(); });
+
+const tpl = readFileSync(new URL('../fixtures/meta/batch.json', import.meta.url), 'utf8');
+const batchFor = (pnid: string, suffix: string) => tpl.replaceAll('PNID', pnid).replaceAll('wamid.IN', 'wamid.IN' + suffix);
+
+function post(app: any, payload: string, secret = 'meta-secret') {
+  return app.inject({
+    method: 'POST', url: '/webhooks/whatsapp', payload,
+    headers: { 'content-type': 'application/json', 'x-hub-signature-256': signSha256(payload, secret) },
+  });
+}
+
+describe('GET /webhooks/whatsapp', () => {
+  it('answers the verification challenge', async () => {
+    const app = buildServer(makeDeps(db.pool));
+    const ok = await app.inject({ url: '/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=42' });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.body).toBe('42');
+    const bad = await app.inject({ url: '/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=no&hub.challenge=42' });
+    expect(bad.statusCode).toBe(403);
+  });
+});
+
+describe('POST /webhooks/whatsapp', () => {
+  it('rejects a bad signature', async () => {
+    const app = buildServer(makeDeps(db.pool));
+    expect((await post(app, batchFor('X', 'a'), 'wrong')).statusCode).toBe(401);
+  });
+
+  it('stores every message, enqueues one job per message grouped by contact, updates statuses', async () => {
+    const t = await makeTenant(db.pool);
+    const c = await upsertContact(db.pool, t.id, '+5511999999999');
+    await insertMessage(db.pool, { tenantId: t.id, contactId: c.id, direction: 'out', kind: 'text', body: 'x', wamid: 'wamid.OUT1', status: 'sent' });
+    const boss = fakeBoss();
+    const app = buildServer(makeDeps(db.pool, { boss: boss as any }));
+    const r = await post(app, batchFor(t.waPhoneNumberId, 'b'));
+    expect(r.statusCode).toBe(200);
+    const ins = await db.pool.query("SELECT id, body, type, status FROM messages WHERE contact_id=$1 AND direction='in' ORDER BY wamid", [c.id]);
+    expect(ins.rows.map((x) => [x.body, x.type, x.status])).toEqual([['cadê meu pedido?', 'text', 'received'], [null, 'audio', 'received']]);
+    expect(boss.sent).toHaveLength(2);
+    expect(boss.sent[0]).toMatchObject({ name: 'inbound', data: { tenantId: t.id, contactId: c.id }, options: { group: { id: c.id } } });
+    const out = await db.pool.query("SELECT status FROM messages WHERE wamid='wamid.OUT1'");
+    expect(out.rows[0].status).toBe('delivered');
+    const contact = await db.pool.query('SELECT last_inbound_at, opted_in_at, name FROM contacts WHERE id=$1', [c.id]);
+    expect(contact.rows[0].last_inbound_at).not.toBeNull();
+    expect(contact.rows[0].opted_in_at).not.toBeNull();
+    expect(contact.rows[0].name).toBe('Ana');
+  });
+
+  it('ignores redelivered messages, unknown statuses and unknown numbers', async () => {
+    const t = await makeTenant(db.pool);
+    const boss = fakeBoss();
+    const app = buildServer(makeDeps(db.pool, { boss: boss as any }));
+    const payload = batchFor(t.waPhoneNumberId, 'c');
+    expect((await post(app, payload)).statusCode).toBe(200);
+    expect((await post(app, payload)).statusCode).toBe(200);
+    expect(boss.sent).toHaveLength(2);
+    expect((await post(app, batchFor('sem-tenant', 'd'))).statusCode).toBe(200);
+    expect(boss.sent).toHaveLength(2);
+  });
+
+  it('answers 500 and forgets the message when the queue is down, so Meta redelivers', async () => {
+    const t = await makeTenant(db.pool);
+    const boss = { send: async () => { throw new Error('down'); } };
+    const app = buildServer(makeDeps(db.pool, { boss: boss as any }));
+    expect((await post(app, batchFor(t.waPhoneNumberId, 'e'))).statusCode).toBe(500);
+    const r = await db.pool.query("SELECT 1 FROM messages WHERE wamid LIKE 'wamid.INe%'");
+    expect(r.rowCount).toBe(0);
+  });
+});
