@@ -9,6 +9,7 @@ export type Contact = {
   lastInboundAt: Date | null;
   mode: 'bot' | 'human';
   humanUntil: Date | null;
+  waId?: string | null;
 };
 
 const WINDOW_MS = 24 * 3600_000;
@@ -23,15 +24,23 @@ export function mapContact(r: any): Contact {
     lastInboundAt: r.last_inbound_at,
     mode: r.mode,
     humanUntil: r.human_until,
+    waId: r.wa_id ?? null,
   };
 }
 
-export async function upsertContact(pool: pg.Pool, tenantId: string, phone: string, name?: string | null): Promise<Contact> {
+export async function upsertContact(
+  pool: pg.Pool,
+  tenantId: string,
+  phone: string,
+  name?: string | null,
+  waId?: string | null,
+): Promise<Contact> {
   const r = await pool.query(
-    `INSERT INTO contacts (tenant_id, phone, name) VALUES ($1,$2,$3)
-     ON CONFLICT (tenant_id, phone) DO UPDATE SET name = COALESCE(EXCLUDED.name, contacts.name)
+    `INSERT INTO contacts (tenant_id, phone, name, wa_id) VALUES ($1,$2,$3,$4)
+     ON CONFLICT (tenant_id, phone) DO UPDATE SET name = COALESCE(EXCLUDED.name, contacts.name),
+       wa_id = COALESCE(EXCLUDED.wa_id, contacts.wa_id)
      RETURNING *`,
-    [tenantId, phone, name ?? null],
+    [tenantId, phone, name ?? null, waId ?? null],
   );
   return mapContact(r.rows[0]);
 }
@@ -59,4 +68,9 @@ export function isWindowOpen(c: Contact, now: Date): boolean {
 
 export function isHuman(c: Contact, now: Date): boolean {
   return c.mode === 'human' && !!c.humanUntil && c.humanUntil.getTime() > now.getTime();
+}
+
+/** Para onde enviar: o wa_id que a Meta usou com esse cliente, se houver; senão o telefone canônico. */
+export function recipient(c: Contact): string {
+  return c.waId ? '+' + c.waId : c.phone;
 }

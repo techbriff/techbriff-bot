@@ -49,7 +49,7 @@ export function verifyMetaSignature(rawBody: Buffer, appSecret: string, header?:
 }
 
 export type WebhookItem =
-  | { kind: 'message'; phoneNumberId: string; from: string; wamid: string; name: string | null; text: string | null; type: string; timestamp: Date }
+  | { kind: 'message'; phoneNumberId: string; from: string; waId: string; wamid: string; name: string | null; text: string | null; type: string; timestamp: Date }
   | { kind: 'status'; phoneNumberId: string; wamid: string; status: 'sent' | 'delivered' | 'read' | 'failed'; error: string | null };
 
 const STATUSES = new Set(['sent', 'delivered', 'read', 'failed']);
@@ -67,9 +67,12 @@ export function parseWebhook(body: unknown): WebhookItem[] {
       for (const c of v.contacts ?? []) if (c?.wa_id) names.set(c.wa_id, c.profile?.name ?? null);
       for (const m of v.messages ?? []) {
         const from = m?.from ? normalizePhone(String(m.from)) : null;
-        if (!from || !m.id) continue;
+        if (!from || !m.id) {
+          console.warn('[webhook] mensagem ignorada: remetente inválido', { from: m?.from, wamid: m?.id });
+          continue;
+        }
         out.push({
-          kind: 'message', phoneNumberId: pnid, from, wamid: m.id, name: names.get(m.from) ?? null,
+          kind: 'message', phoneNumberId: pnid, from, waId: String(m.from), wamid: m.id, name: names.get(m.from) ?? null,
           text: m.type === 'text' ? (m.text?.body ?? null) : null, type: m.type ?? 'unknown',
           timestamp: new Date(Number(m.timestamp) * 1000),
         });

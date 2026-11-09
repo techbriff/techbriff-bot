@@ -1,6 +1,6 @@
 import type { Deps } from '../server.js';
 import { getTenant } from '../tenants/repo.js';
-import { upsertContact, isWindowOpen } from '../contacts/repo.js';
+import { upsertContact, isWindowOpen, recipient } from '../contacts/repo.js';
 import { insertMessage } from '../messages/repo.js';
 import { getTemplate } from './templates.js';
 import { renderFallback, renderTemplateParams, MissingVariableError } from './render.js';
@@ -43,8 +43,8 @@ export async function handleNotify(deps: Deps, job: { eventRowId: string }): Pro
   }
 
   const res = windowOpen
-    ? await deps.channel.sendText(creds, contact.phone, body!)
-    : await deps.channel.sendTemplate(creds, contact.phone, tpl.waTemplateName, tpl.language, params);
+    ? await deps.channel.sendText(creds, recipient(contact), body!)
+    : await deps.channel.sendTemplate(creds, recipient(contact), tpl.waTemplateName, tpl.language, params);
 
   if (!res.ok) {
     if (res.permanent) return finish(deps, ev.id, 'failed', res.error);

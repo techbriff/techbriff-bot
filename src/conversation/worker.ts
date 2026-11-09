@@ -1,6 +1,6 @@
 import type { Deps } from '../server.js';
 import { getTenant, type Tenant } from '../tenants/repo.js';
-import { getContact, isHuman, setHuman, type Contact } from '../contacts/repo.js';
+import { getContact, isHuman, setHuman, recipient, type Contact } from '../contacts/repo.js';
 import { getMessage, insertMessage, recentMessages } from '../messages/repo.js';
 import { buildTools } from '../tools/index.js';
 import { buildSystemPrompt } from './prompt.js';
@@ -13,7 +13,7 @@ export const PHONE_LIMIT_TEXT = 'Recebi muitas mensagens seguidas. Aguarde um po
 const HUMAN_MS = 12 * 3600_000;
 
 async function reply(deps: Deps, tenant: Tenant, contact: Contact, body: string) {
-  const res = await deps.channel.sendText({ phoneNumberId: tenant.waPhoneNumberId, accessToken: tenant.waAccessToken }, contact.phone, body);
+  const res = await deps.channel.sendText({ phoneNumberId: tenant.waPhoneNumberId, accessToken: tenant.waAccessToken }, recipient(contact), body);
   await insertMessage(deps.pool, {
     tenantId: tenant.id, contactId: contact.id, direction: 'out', kind: 'text', body,
     wamid: res.ok ? res.wamid : null, status: res.ok ? 'sent' : 'failed', error: res.ok ? null : res.error,

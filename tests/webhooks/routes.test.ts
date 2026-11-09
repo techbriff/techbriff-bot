@@ -79,4 +79,16 @@ describe('POST /webhooks/whatsapp', () => {
     const r = await db.pool.query("SELECT 1 FROM messages WHERE wamid LIKE 'wamid.INe%'");
     expect(r.rowCount).toBe(0);
   });
+
+  it('matches a wa_id without the 9th digit to the canonical contact and stores the wa_id', async () => {
+    const t = await makeTenant(db.pool);
+    const c = await upsertContact(db.pool, t.id, '+5541988887777');
+    const boss = fakeBoss();
+    const app = buildServer(makeDeps(db.pool, { boss: boss as any }));
+    const payload = batchFor(t.waPhoneNumberId, 'f').replaceAll('5511999999999', '554188887777');
+    expect((await post(app, payload)).statusCode).toBe(200);
+    expect(boss.sent[0].data.contactId).toBe(c.id);
+    const row = await db.pool.query('SELECT wa_id FROM contacts WHERE id=$1', [c.id]);
+    expect(row.rows[0].wa_id).toBe('554188887777');
+  });
 });

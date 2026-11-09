@@ -9,3 +9,12 @@ describe('normalizePhone', () => {
     expect(normalizePhone('abc')).toBeNull();
   });
 });
+
+describe('normalizePhone — Brazilian 9th digit', () => {
+  it.each(['554188887777', '+554188887777', '(41) 8888-7777', '5541988887777'])('%s -> +5541988887777', (raw) => {
+    expect(normalizePhone(raw)).toBe('+5541988887777');
+  });
+  it('keeps landlines as they are', () => {
+    expect(normalizePhone('(11) 3333-4444')).toBe('+551133334444');
+  });
+});

@@ -33,7 +33,7 @@ export function webhookRoutes(app: FastifyInstance, deps: Deps) {
       }
       const tenant = await tenantFor(item.phoneNumberId);
       if (!tenant || !tenant.active) continue;
-      const contact = await upsertContact(deps.pool, tenant.id, item.from, item.name);
+      const contact = await upsertContact(deps.pool, tenant.id, item.from, item.name, item.waId);
       const msg = await insertMessage(deps.pool, {
         tenantId: tenant.id, contactId: contact.id, direction: 'in', kind: 'text', body: item.text, type: item.type,
         wamid: item.wamid, status: 'received', createdAt: item.timestamp,

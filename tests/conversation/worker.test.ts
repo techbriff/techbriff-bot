@@ -129,4 +129,12 @@ describe('handleInbound', () => {
     expect(a.inputs).toHaveLength(0);
     expect(ch.calls).toHaveLength(1);
   });
+
+  it('replies to the wa_id Meta gave us when it differs from the canonical phone', async () => {
+    const s = await setup();
+    await db.pool.query("UPDATE contacts SET wa_id='554188887777' WHERE id=$1", [s.c.id]);
+    const ch = fakeChannel();
+    await handleInbound(makeDeps(db.pool, { channel: ch, ai: fakeAi(async () => ok('oi')).ai, now: () => NOW }), s.job);
+    expect(ch.calls[0].to).toBe('+554188887777');
+  });
 });
