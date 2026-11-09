@@ -18,7 +18,7 @@ const schema = z.object({
   ENCRYPTION_KEY: z.string().min(1),
   META_APP_SECRET: z.string().min(1),
   META_VERIFY_TOKEN: z.string().min(1),
-  WA_GRAPH_VERSION: z.string().min(1).default('v23.0'),
+  WA_GRAPH_VERSION: z.string().min(1).default('v25.0'),
   GEMINI_API_KEY: z.string().min(1),
   GEMINI_MODEL: z.string().min(1),
   ADMIN_TOKEN: z.string().min(1),

@@ -28,9 +28,20 @@ Em desenvolvimento: `npm run dev`.
 | `ENCRYPTION_KEY` | 32 bytes em base64; criptografa tokens e chaves dos tenants |
 | `META_APP_SECRET` | App secret do app da Meta (valida `X-Hub-Signature-256`) |
 | `META_VERIFY_TOKEN` | Token escolhido por você para a verificação do webhook |
-| `WA_GRAPH_VERSION` | Versão da Graph API (padrão `v23.0`) |
+| `WA_GRAPH_VERSION` | Versão da Graph API (padrão `v25.0`) |
 | `GEMINI_API_KEY` / `GEMINI_MODEL` | Chave e modelo do Gemini (use um modelo Flash) |
 | `ADMIN_TOKEN` | Token das rotas `/admin` |
+
+## Hospedagem no Render
+
+O repositório tem um `render.yaml`. No Render: New → Blueprint → escolha este repositório. O Render gera `ENCRYPTION_KEY` e `ADMIN_TOKEN` sozinho e pede o resto:
+
+- `DATABASE_URL`: string de conexão do Supabase (Project Settings → Database → Connection string, modo **Session pooler**, porta 5432), com `?sslmode=require` no final.
+- `META_APP_SECRET`: App Settings → Básico → Chave secreta do app.
+- `META_VERIFY_TOKEN`: qualquer texto que você inventar; o mesmo vai na tela de webhook da Meta.
+- `GEMINI_API_KEY` e `GEMINI_MODEL` (um modelo Flash disponível no plano gratuito).
+
+No plano gratuito o serviço dorme após 15 min sem tráfego e leva cerca de 1 min para acordar; a Meta reenvia o webhook, então a primeira resposta só demora mais.
 
 ## Configurando a Meta
 

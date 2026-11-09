@@ -21,9 +21,9 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...base, ENCRYPTION_KEY: Buffer.alloc(16).toString('base64') })).toThrow(/ENCRYPTION_KEY/);
   });
 
-  it('defaults waGraphVersion to v23.0 and port to 3000', () => {
+  it('defaults waGraphVersion to v25.0 and port to 3000', () => {
     const c = loadConfig(base);
-    expect(c.waGraphVersion).toBe('v23.0');
+    expect(c.waGraphVersion).toBe('v25.0');
     expect(c.port).toBe(3000);
     expect(c.encryptionKey.length).toBe(32);
   });
