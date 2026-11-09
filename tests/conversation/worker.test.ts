@@ -1,0 +1,132 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { startTestDb } from '../helpers/db.js';
+import { makeTenant } from '../helpers/fixtures.js';
+import { makeDeps, fakeChannel } from '../helpers/app.js';
+import { upsertContact, setHuman, getContact } from '../../src/contacts/repo.js';
+import { insertMessage } from '../../src/messages/repo.js';
+import { handleInbound, FALLBACK_TEXT, MEDIA_TEXT } from '../../src/conversation/worker.js';
+import type { AiClient, AiResult, ToolDef } from '../../src/ai/types.js';
+
+let db: Awaited<ReturnType<typeof startTestDb>>;
+beforeAll(async () => { db = await startTestDb(); });
+afterAll(async () => { await db.stop(); });
+
+const NOW = new Date('2026-11-09T15:00:00Z');
+let seq = 0;
+
+function fakeAi(behaviour: (input: { system: string; history: any[]; tools: ToolDef[] }) => Promise<AiResult>) {
+  const inputs: any[] = [];
+  const ai: AiClient = { model: 'test-model', async chat(i) { inputs.push(i); return behaviour(i); } };
+  return { ai, inputs };
+}
+const ok = (text: string): AiResult => ({ ok: true, text, toolCalls: [], tokensIn: 1, tokensOut: 1 });
+
+async function setup(opts: { type?: string; body?: string | null; history?: number } = {}) {
+  const t = await makeTenant(db.pool);
+  const phone = '+55119' + String(20000000 + ++seq);
+  const c = await upsertContact(db.pool, t.id, phone);
+  for (let i = 0; i < (opts.history ?? 0); i++) {
+    await insertMessage(db.pool, {
+      tenantId: t.id, contactId: c.id, direction: i % 2 ? 'out' : 'in', kind: 'text', body: 'h' + i, status: 'sent',
+      createdAt: new Date(NOW.getTime() - (60 - i) * 60_000),
+    });
+  }
+  const m = await insertMessage(db.pool, {
+    tenantId: t.id, contactId: c.id, direction: 'in', kind: 'text', type: opts.type ?? 'text',
+    body: opts.body === undefined ? 'cadê meu pedido?' : opts.body, wamid: 'wamid.q' + seq, status: 'received', createdAt: NOW,
+  });
+  return { t, c, phone, job: { tenantId: t.id, contactId: c.id, messageId: m.id } };
+}
+
+describe('handleInbound', () => {
+  it('stays quiet while a human is attending', async () => {
+    const s = await setup();
+    await setHuman(db.pool, s.c.id, new Date(NOW.getTime() + 3600_000));
+    const ch = fakeChannel();
+    const a = fakeAi(async () => ok('x'));
+    await handleInbound(makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW }), s.job);
+    expect(ch.calls).toHaveLength(0);
+    expect(a.inputs).toHaveLength(0);
+  });
+
+  it('answers media with the fixed text and skips the AI', async () => {
+    const s = await setup({ type: 'audio', body: null });
+    const ch = fakeChannel();
+    const a = fakeAi(async () => ok('x'));
+    await handleInbound(makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW }), s.job);
+    expect(ch.calls).toEqual([{ kind: 'text', to: s.phone, body: MEDIA_TEXT }]);
+    expect(a.inputs).toHaveLength(0);
+  });
+
+  it('replies with the AI text and logs it, passing at most 10 messages in order', async () => {
+    const s = await setup({ history: 14 });
+    const ch = fakeChannel();
+    const a = fakeAi(async () => ok('Seu pedido saiu às 14h.'));
+    await handleInbound(makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW }), s.job);
+    expect(ch.calls).toEqual([{ kind: 'text', to: s.phone, body: 'Seu pedido saiu às 14h.' }]);
+    const hist = a.inputs[0].history;
+    expect(hist.length).toBeLessThanOrEqual(10);
+    expect(hist.at(-1)).toEqual({ role: 'user', text: 'cadê meu pedido?' });
+    expect(hist[0].role).toBe('user');
+    expect(a.inputs[0].system).toContain('Abrimos das 18h às 23h.');
+    expect(a.inputs[0].tools.map((t: ToolDef) => t.name)).toContain('consultarPedidos');
+    const out = await db.pool.query("SELECT body, status FROM messages WHERE contact_id=$1 AND direction='out' AND body LIKE 'Seu pedido%'", [s.c.id]);
+    expect(out.rows[0].status).toBe('sent');
+    const logs = await db.pool.query('SELECT model, error FROM ai_logs WHERE message_id=$1', [s.job.messageId]);
+    expect(logs.rows[0]).toEqual({ model: 'test-model', error: null });
+  });
+
+  it('hands off when the AI calls transferirParaHumano', async () => {
+    const s = await setup();
+    const ch = fakeChannel();
+    const a = fakeAi(async (i) => {
+      await i.tools.find((t) => t.name === 'transferirParaHumano')!.run({ motivo: 'quer falar com atendente' });
+      return ok('Vou te passar para um atendente.');
+    });
+    await handleInbound(makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW }), s.job);
+    expect(ch.calls[0]).toEqual({ kind: 'text', to: s.phone, body: 'Vou te passar para um atendente.' });
+    expect(ch.calls[1].to).toBe('+5511988887777');
+    expect(ch.calls[1].body).toContain(s.phone);
+    expect(ch.calls[1].body).toContain('quer falar com atendente');
+    const c = await getContact(db.pool, s.c.id);
+    expect(c?.mode).toBe('human');
+    expect(c?.humanUntil?.toISOString()).toBe(new Date(NOW.getTime() + 12 * 3600_000).toISOString());
+  });
+
+  it('sends the fallback and hands off when the AI fails', async () => {
+    const s = await setup();
+    const ch = fakeChannel();
+    const a = fakeAi(async () => ({ ok: false, error: 'gemini: 429', toolCalls: [] }));
+    await handleInbound(makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW }), s.job);
+    expect(ch.calls[0]).toEqual({ kind: 'text', to: s.phone, body: FALLBACK_TEXT });
+    expect(FALLBACK_TEXT).toBe('Já vou verificar e te respondo em instantes.');
+    expect((await getContact(db.pool, s.c.id))?.mode).toBe('human');
+    const logs = await db.pool.query('SELECT error FROM ai_logs WHERE message_id=$1', [s.job.messageId]);
+    expect(logs.rows[0].error).toBe('gemini: 429');
+  });
+
+  it('sends the fallback and hands off when the tenant limit is reached', async () => {
+    const s = await setup();
+    await db.pool.query("INSERT INTO ai_usage (tenant_id, day, calls) VALUES ($1, '2026-11-09', 500)", [s.t.id]);
+    const ch = fakeChannel();
+    const a = fakeAi(async () => ok('x'));
+    await handleInbound(makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW }), s.job);
+    expect(a.inputs).toHaveLength(0);
+    expect(ch.calls[0].body).toBe(FALLBACK_TEXT);
+    expect((await getContact(db.pool, s.c.id))?.mode).toBe('human');
+  });
+
+  it('warns once per hour on the phone limit, then stays silent', async () => {
+    const s = await setup({ history: 0 });
+    for (let i = 0; i < 25; i++) {
+      await insertMessage(db.pool, { tenantId: s.t.id, contactId: s.c.id, direction: 'in', kind: 'text', body: 'spam', status: 'received', createdAt: new Date(NOW.getTime() - i * 1000) });
+    }
+    const ch = fakeChannel();
+    const a = fakeAi(async () => ok('x'));
+    const deps = makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW });
+    await handleInbound(deps, s.job);
+    await handleInbound(deps, s.job);
+    expect(a.inputs).toHaveLength(0);
+    expect(ch.calls).toHaveLength(1);
+  });
+});
