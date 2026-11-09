@@ -24,7 +24,7 @@ async function reply(deps: Deps, tenant: Tenant, contact: Contact, body: string,
 }
 
 async function handoff(deps: Deps, tenant: Tenant, contact: Contact, motivo: string) {
-  await setHuman(deps.pool, contact.id, new Date(deps.now().getTime() + HUMAN_MS));
+  // Só pausa o bot se alguém foi de fato avisado; senão o cliente ficaria 12 h sem resposta.
   if (!tenant.handoffPhone) return;
   const who = contact.name ? `${contact.name} (${contact.phone})` : contact.phone;
   const res = await deps.channel.sendText(
@@ -32,7 +32,15 @@ async function handoff(deps: Deps, tenant: Tenant, contact: Contact, motivo: str
     tenant.handoffPhone,
     `Atendimento humano: o cliente ${who} precisa de ajuda. Motivo: ${motivo}. O bot fica pausado para ele por 12 horas.`,
   );
-  if (!res.ok) console.error('[handoff] falha ao avisar atendente', tenant.id, res.error);
+  if (res.ok) {
+    await setHuman(deps.pool, contact.id, new Date(deps.now().getTime() + HUMAN_MS));
+    return;
+  }
+  await deps.pool.query(
+    `INSERT INTO events (tenant_id, event_id, type, payload, status, error)
+     VALUES ($1, $2, 'handoff.alert', $3, 'failed', $4) ON CONFLICT (tenant_id, event_id) DO NOTHING`,
+    [tenant.id, `handoff:${contact.id}:${deps.now().getTime()}`, { phone: contact.phone, motivo }, res.error],
+  );
 }
 
 function toHistory(msgs: { direction: 'in' | 'out'; body: string | null }[]): ChatTurn[] {

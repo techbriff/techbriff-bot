@@ -176,4 +176,30 @@ describe('handleInbound', () => {
     await handleInbound(deps, s.job);
     expect(ch.calls).toEqual([{ kind: 'text', to: s.phone, body: 'oi' }]);
   });
+
+  it('keeps the bot on when there is no attendant to alert', async () => {
+    const s = await setup();
+    await db.pool.query('UPDATE tenants SET handoff_phone=NULL WHERE id=$1', [s.t.id]);
+    const a = fakeAi(async () => ({ ok: false, error: 'x', toolCalls: [] }));
+    await handleInbound(makeDeps(db.pool, { channel: fakeChannel(), ai: a.ai, now: () => NOW }), s.job);
+    expect((await getContact(db.pool, s.c.id))?.mode).toBe('bot');
+  });
+
+  it('keeps the bot on and records a visible failure when the attendant alert fails', async () => {
+    const s = await setup();
+    const calls: string[] = [];
+    const ch: any = {
+      async sendText(_c: any, to: string) {
+        calls.push(to);
+        return to === '+5511988887777' ? { ok: false, permanent: true, error: 'meta 400 code 131047: fora da janela' } : { ok: true, wamid: 'w' + Math.random() };
+      },
+      async sendTemplate() { return { ok: true, wamid: 'x' }; },
+    };
+    const a = fakeAi(async () => ({ ok: false, error: 'x', toolCalls: [] }));
+    await handleInbound(makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW }), s.job);
+    expect(calls).toEqual([s.phone, '+5511988887777']);
+    expect((await getContact(db.pool, s.c.id))?.mode).toBe('bot');
+    const f = await db.pool.query("SELECT type, status, error FROM events WHERE tenant_id=$1", [s.t.id]);
+    expect(f.rows).toEqual([{ type: 'handoff.alert', status: 'failed', error: 'meta 400 code 131047: fora da janela' }]);
+  });
 });
