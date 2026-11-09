@@ -1,0 +1,62 @@
+import type pg from 'pg';
+
+export type Contact = {
+  id: string;
+  tenantId: string;
+  phone: string;
+  name: string | null;
+  optedInAt: Date | null;
+  lastInboundAt: Date | null;
+  mode: 'bot' | 'human';
+  humanUntil: Date | null;
+};
+
+const WINDOW_MS = 24 * 3600_000;
+
+export function mapContact(r: any): Contact {
+  return {
+    id: r.id,
+    tenantId: r.tenant_id,
+    phone: r.phone,
+    name: r.name,
+    optedInAt: r.opted_in_at,
+    lastInboundAt: r.last_inbound_at,
+    mode: r.mode,
+    humanUntil: r.human_until,
+  };
+}
+
+export async function upsertContact(pool: pg.Pool, tenantId: string, phone: string, name?: string | null): Promise<Contact> {
+  const r = await pool.query(
+    `INSERT INTO contacts (tenant_id, phone, name) VALUES ($1,$2,$3)
+     ON CONFLICT (tenant_id, phone) DO UPDATE SET name = COALESCE(EXCLUDED.name, contacts.name)
+     RETURNING *`,
+    [tenantId, phone, name ?? null],
+  );
+  return mapContact(r.rows[0]);
+}
+
+export async function getContact(pool: pg.Pool, id: string): Promise<Contact | null> {
+  const r = await pool.query('SELECT * FROM contacts WHERE id = $1', [id]);
+  return r.rows[0] ? mapContact(r.rows[0]) : null;
+}
+
+export async function markInbound(pool: pg.Pool, contactId: string, at: Date): Promise<void> {
+  await pool.query(
+    `UPDATE contacts SET last_inbound_at = GREATEST(COALESCE(last_inbound_at, $2), $2),
+       opted_in_at = COALESCE(opted_in_at, $2) WHERE id = $1`,
+    [contactId, at],
+  );
+}
+
+export async function setHuman(pool: pg.Pool, contactId: string, until: Date): Promise<void> {
+  await pool.query(`UPDATE contacts SET mode = 'human', human_until = $2 WHERE id = $1`, [contactId, until]);
+}
+
+export function isWindowOpen(c: Contact, now: Date): boolean {
+  return !!c.lastInboundAt && now.getTime() - c.lastInboundAt.getTime() < WINDOW_MS;
+}
+
+export function isHuman(c: Contact, now: Date): boolean {
+  return c.mode === 'human' && !!c.humanUntil && c.humanUntil.getTime() > now.getTime();
+}
