@@ -5,10 +5,13 @@ import { getMessage, insertMessage, recentMessages } from '../messages/repo.js';
 import { buildTools } from '../tools/index.js';
 import { buildSystemPrompt } from './prompt.js';
 import { isPhoneLimited, consumeAiQuota } from './limits.js';
+import { optCommand } from './optout.js';
 import type { ChatTurn } from '../ai/types.js';
 
 export const FALLBACK_TEXT = 'Já vou verificar e te respondo em instantes.';
 export const MEDIA_TEXT = 'Por enquanto eu só consigo ler mensagens de texto. Pode escrever sua dúvida?';
+export const OPT_OUT_TEXT = 'Pronto, você não vai mais receber avisos automáticos por aqui. Se mudar de ideia, mande RECEBER AVISOS.';
+export const OPT_IN_TEXT = 'Combinado, você voltou a receber os avisos por aqui. Para parar, mande PARAR.';
 export const PHONE_LIMIT_TEXT = 'Recebi muitas mensagens seguidas. Aguarde um pouquinho que já te respondemos.';
 const HUMAN_MS = 12 * 3600_000;
 
@@ -62,6 +65,23 @@ export async function handleInbound(deps: Deps, job: { tenantId: string; contact
   const contact = await getContact(deps.pool, job.contactId);
   const msg = await getMessage(deps.pool, job.messageId);
   if (!tenant || !tenant.active || !contact || !msg) return;
+
+  // Parar/voltar vale sempre: antes do atendimento humano e da regra de rajadas.
+  const cmd = msg.type === 'text' ? optCommand(msg.body) : null;
+  if (cmd) {
+    if (cmd === 'out') {
+      await deps.pool.query('UPDATE contacts SET opted_out_at = COALESCE(opted_out_at, $2) WHERE id = $1', [contact.id, now]);
+    } else {
+      await deps.pool.query('UPDATE contacts SET opted_out_at = NULL WHERE id = $1', [contact.id]);
+    }
+    const claimed = await deps.pool.query(
+      'UPDATE messages SET handled_at = now() WHERE id = $1 AND handled_at IS NULL RETURNING id',
+      [msg.id],
+    );
+    if (claimed.rowCount) await reply(deps, tenant, contact, cmd === 'out' ? OPT_OUT_TEXT : OPT_IN_TEXT);
+    return;
+  }
+
   if (isHuman(contact, now)) return;
 
   // Rajada: se já chegou mensagem mais nova, o job dela responde tudo de uma vez.

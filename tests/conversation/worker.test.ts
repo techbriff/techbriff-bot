@@ -4,7 +4,7 @@ import { makeTenant } from '../helpers/fixtures.js';
 import { makeDeps, fakeChannel } from '../helpers/app.js';
 import { upsertContact, setHuman, getContact } from '../../src/contacts/repo.js';
 import { insertMessage } from '../../src/messages/repo.js';
-import { handleInbound, FALLBACK_TEXT, MEDIA_TEXT } from '../../src/conversation/worker.js';
+import { handleInbound, FALLBACK_TEXT, MEDIA_TEXT, OPT_OUT_TEXT, OPT_IN_TEXT } from '../../src/conversation/worker.js';
 import type { AiClient, AiResult, ToolDef } from '../../src/ai/types.js';
 
 let db: Awaited<ReturnType<typeof startTestDb>>;
@@ -211,5 +211,37 @@ describe('handleInbound', () => {
     const ch = fakeChannel();
     await handleInbound(makeDeps(db.pool, { channel: ch, now: () => NOW }), s.job);
     expect(ch.calls.map((c) => c.body)).not.toContain(MEDIA_TEXT);
+  });
+
+  it('PARAR descadastra dos avisos, confirma e não chama a IA', async () => {
+    const s = await setup({ body: 'PARAR' });
+    const ch = fakeChannel();
+    const a = fakeAi(async () => ok('x'));
+    await handleInbound(makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW }), s.job);
+    expect(ch.calls).toEqual([{ kind: 'text', to: s.phone, body: OPT_OUT_TEXT }]);
+    expect(a.inputs).toHaveLength(0);
+    const r = await db.pool.query('SELECT opted_out_at FROM contacts WHERE id=$1', [s.c.id]);
+    expect(r.rows[0].opted_out_at).not.toBeNull();
+  });
+
+  it('PARAR vale mesmo com mensagem mais nova na fila e com atendente humano', async () => {
+    const s = await setup({ body: 'parar' });
+    await setHuman(db.pool, s.c.id, new Date(NOW.getTime() + 3600_000));
+    await insertMessage(db.pool, { tenantId: s.t.id, contactId: s.c.id, direction: 'in', kind: 'text', body: 'obrigado', status: 'received', createdAt: new Date(NOW.getTime() + 1000) });
+    const ch = fakeChannel();
+    await handleInbound(makeDeps(db.pool, { channel: ch, now: () => NOW }), s.job);
+    const r = await db.pool.query('SELECT opted_out_at FROM contacts WHERE id=$1', [s.c.id]);
+    expect(r.rows[0].opted_out_at).not.toBeNull();
+    expect(ch.calls.map((c) => c.body)).toEqual([OPT_OUT_TEXT]);
+  });
+
+  it('RECEBER AVISOS volta a inscrever', async () => {
+    const s = await setup({ body: 'receber avisos' });
+    await db.pool.query('UPDATE contacts SET opted_out_at=$2 WHERE id=$1', [s.c.id, NOW]);
+    const ch = fakeChannel();
+    await handleInbound(makeDeps(db.pool, { channel: ch, now: () => NOW }), s.job);
+    const r = await db.pool.query('SELECT opted_out_at FROM contacts WHERE id=$1', [s.c.id]);
+    expect(r.rows[0].opted_out_at).toBeNull();
+    expect(ch.calls.map((c) => c.body)).toEqual([OPT_IN_TEXT]);
   });
 });

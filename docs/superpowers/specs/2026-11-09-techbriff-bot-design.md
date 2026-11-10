@@ -147,6 +147,10 @@ O telefone passado às ferramentas é sempre o do remetente, injetado pelo bot �
 
 Mensagens não textuais (áudio, imagem) na v1: resposta fixa pedindo texto.
 
+### 6.3 Parar de receber avisos
+
+Se a mensagem inteira (sem acento, caixa ou pontuação) for `parar`, `pare`, `sair`, `stop`, `descadastrar`, `parar avisos`, `cancelar avisos` ou "não quero (mais) receber avisos/mensagens", o contato ganha `opted_out_at`, recebe uma confirmação e a IA não é chamada. Isso vale antes do modo humano e da regra de rajadas. `receber avisos` desfaz. Com `opted_out_at` preenchido, o notifier pula o evento (`skipped`, `opt_out`), mesmo que o evento traga `optIn: true`. O bot continua respondendo às perguntas que o cliente fizer.
+
 ## 7. Atendimento humano (v1)
 
 Handoff = o bot para de responder aquele contato por 12 h e manda ao `handoff_phone` do tenant um resumo ("Cliente +55… precisa de atendimento: <motivo>"). O atendente responde pelo app WhatsApp Business. Uma caixa de entrada própria fica para depois.

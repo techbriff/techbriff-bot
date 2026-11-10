@@ -148,4 +148,13 @@ describe('handleNotify', () => {
     expect(ch.calls).toHaveLength(1);
     expect((await status(s.eventRowId)).status).toBe('sent');
   });
+
+  it('não envia avisos para quem pediu para parar, nem com optIn no evento', async () => {
+    const s = await setup({ optIn: true, inboundAgoH: 1, payloadOptIn: true });
+    await db.pool.query('UPDATE contacts SET opted_out_at=$2 WHERE id=$1', [s.c.id, NOW]);
+    const ch = fakeChannel();
+    await handleNotify(makeDeps(db.pool, { channel: ch, now: () => NOW }), { eventRowId: s.eventRowId });
+    expect(ch.calls).toHaveLength(0);
+    expect(await status(s.eventRowId)).toEqual({ status: 'skipped', error: 'opt_out' });
+  });
 });

@@ -10,6 +10,7 @@ export type Contact = {
   mode: 'bot' | 'human';
   humanUntil: Date | null;
   waId?: string | null;
+  optedOutAt?: Date | null;
 };
 
 const WINDOW_MS = 24 * 3600_000;
@@ -25,6 +26,7 @@ export function mapContact(r: any): Contact {
     mode: r.mode,
     humanUntil: r.human_until,
     waId: r.wa_id ?? null,
+    optedOutAt: r.opted_out_at ?? null,
   };
 }
 

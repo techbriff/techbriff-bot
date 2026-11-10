@@ -34,6 +34,7 @@ async function deliver(deps: Deps, ev: any, opts: { lastAttempt?: boolean }): Pr
 
   const payload = ev.payload as { phone: string; optIn?: boolean };
   let contact = await upsertContact(deps.pool, tenant.id, payload.phone);
+  if (contact.optedOutAt) { await finish(deps, ev.id, 'skipped', 'opt_out'); return false; }
   if (!contact.optedInAt && payload.optIn === true) {
     await deps.pool.query('UPDATE contacts SET opted_in_at = COALESCE(opted_in_at, $2) WHERE id=$1', [contact.id, deps.now()]);
     contact = { ...contact, optedInAt: deps.now() };

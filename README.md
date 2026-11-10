@@ -82,7 +82,7 @@ curl "$HOST/admin/failures?tenantId=$TENANT_ID" -H "Authorization: Bearer $ADMIN
 
 Contrato completo na spec, seção 5. Resumo:
 
-- **Eventos** → `POST /events` com headers `X-Techbriff-Tenant: <tenantId>` e `X-Techbriff-Signature: sha256=<HMAC-SHA256 do corpo com appWebhookSecret>`. Corpo: `{ eventId, type, phone, data, optIn? }`. Mande `optIn: true` quando o cliente aceitou receber avisos no app (ex.: checkbox no checkout); sem opt-in o aviso é ignorado.
+- **Eventos** → `POST /events` com headers `X-Techbriff-Tenant: <tenantId>` e `X-Techbriff-Signature: sha256=<HMAC-SHA256 do corpo com appWebhookSecret>`. Corpo: `{ eventId, type, phone, data, optIn? }`. Mande `optIn: true` quando o cliente aceitou receber avisos no app (ex.: checkbox no checkout); sem opt-in o aviso é ignorado. O cliente pode mandar **PARAR** no WhatsApp a qualquer momento para deixar de receber avisos (e **RECEBER AVISOS** para voltar); isso vale mesmo que o app envie `optIn: true` depois.
 - **Consultas** → o app expõe `GET /bot/...` (só leitura, `Authorization: Bearer <appApiKey>`), sempre filtrando pelo `phone` recebido.
 
 ## Testes
