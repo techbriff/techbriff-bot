@@ -3,7 +3,7 @@ import { PgBoss } from 'pg-boss';
 export const QUEUES = { notify: 'notify', inbound: 'inbound', retention: 'retention' } as const;
 
 export async function createQueue(url: string): Promise<PgBoss> {
-  const boss = new PgBoss({ connectionString: url });
+  const boss = new PgBoss({ connectionString: url, max: 3 });
   boss.on('error', (e) => console.error('[pg-boss]', e));
   await boss.start();
   await boss.createQueue(QUEUES.notify, { retryLimit: 5, retryBackoff: true, retryDelay: 5 });
