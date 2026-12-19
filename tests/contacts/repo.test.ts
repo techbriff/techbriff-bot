@@ -1,7 +1,16 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { startTestDb } from '../helpers/db.js';
 import { makeTenant } from '../helpers/fixtures.js';
-import { upsertContact, markInbound, setHuman, isWindowOpen, isHuman, type Contact } from '../../src/contacts/repo.js';
+import {
+  upsertContact,
+  upsertBsuidContact,
+  recipient,
+  markInbound,
+  setHuman,
+  isWindowOpen,
+  isHuman,
+  type Contact,
+} from '../../src/contacts/repo.js';
 
 let db: Awaited<ReturnType<typeof startTestDb>>;
 beforeAll(async () => {
@@ -32,6 +41,24 @@ describe('contacts repo', () => {
     const b = await upsertContact(db.pool, t.id, '+5511999999999');
     expect(b.id).toBe(a.id);
     expect(b.name).toBe('Ana');
+  });
+
+  it('upsertBsuidContact cria contato sem telefone e reutiliza pelo BSUID', async () => {
+    const t = await makeTenant(db.pool);
+    const a = await upsertBsuidContact(db.pool, t.id, 'BR.13491208655302741918', 'Ana');
+    const b = await upsertBsuidContact(db.pool, t.id, 'BR.13491208655302741918');
+    expect(b.id).toBe(a.id);
+    expect(a.phone).toBeNull();
+    expect(a.bsuid).toBe('BR.13491208655302741918');
+    expect(b.name).toBe('Ana');
+    expect(recipient(a)).toBe('BR.13491208655302741918');
+  });
+
+  it('upsertContact grava o BSUID junto do telefone e recipient prefere telefone', async () => {
+    const t = await makeTenant(db.pool);
+    const a = await upsertContact(db.pool, t.id, '+5511999999996', 'Ana', '5511999999996', 'BR.999');
+    expect(a.bsuid).toBe('BR.999');
+    expect(recipient(a)).toBe('+5511999999996');
   });
 
   it('markInbound sets last inbound and opt-in', async () => {

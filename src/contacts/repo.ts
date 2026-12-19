@@ -3,7 +3,8 @@ import type pg from 'pg';
 export type Contact = {
   id: string;
   tenantId: string;
-  phone: string;
+  phone: string | null;
+  bsuid?: string | null;
   name: string | null;
   optedInAt: Date | null;
   lastInboundAt: Date | null;
@@ -20,6 +21,7 @@ export function mapContact(r: any): Contact {
     id: r.id,
     tenantId: r.tenant_id,
     phone: r.phone,
+    bsuid: r.bsuid ?? null,
     name: r.name,
     optedInAt: r.opted_in_at,
     lastInboundAt: r.last_inbound_at,
@@ -36,13 +38,32 @@ export async function upsertContact(
   phone: string,
   name?: string | null,
   waId?: string | null,
+  bsuid?: string | null,
 ): Promise<Contact> {
   const r = await pool.query(
-    `INSERT INTO contacts (tenant_id, phone, name, wa_id) VALUES ($1,$2,$3,$4)
+    `INSERT INTO contacts (tenant_id, phone, name, wa_id, bsuid) VALUES ($1,$2,$3,$4,$5)
      ON CONFLICT (tenant_id, phone) DO UPDATE SET name = COALESCE(EXCLUDED.name, contacts.name),
-       wa_id = COALESCE(EXCLUDED.wa_id, contacts.wa_id)
+       wa_id = COALESCE(EXCLUDED.wa_id, contacts.wa_id),
+       bsuid = COALESCE(EXCLUDED.bsuid, contacts.bsuid)
      RETURNING *`,
-    [tenantId, phone, name ?? null, waId ?? null],
+    [tenantId, phone, name ?? null, waId ?? null, bsuid ?? null],
+  );
+  return mapContact(r.rows[0]);
+}
+
+/** Cliente só com BSUID (username, sem telefone): identidade é o BSUID. */
+export async function upsertBsuidContact(
+  pool: pg.Pool,
+  tenantId: string,
+  bsuid: string,
+  name?: string | null,
+): Promise<Contact> {
+  const r = await pool.query(
+    `INSERT INTO contacts (tenant_id, phone, name, bsuid) VALUES ($1,NULL,$2,$3)
+     ON CONFLICT (tenant_id, bsuid) WHERE bsuid IS NOT NULL
+     DO UPDATE SET name = COALESCE(EXCLUDED.name, contacts.name)
+     RETURNING *`,
+    [tenantId, name ?? null, bsuid],
   );
   return mapContact(r.rows[0]);
 }
@@ -72,7 +93,9 @@ export function isHuman(c: Contact, now: Date): boolean {
   return c.mode === 'human' && !!c.humanUntil && c.humanUntil.getTime() > now.getTime();
 }
 
-/** Para onde enviar: o wa_id que a Meta usou com esse cliente, se houver; senão o telefone canônico. */
+/** Para onde enviar: wa_id da Meta, senão telefone canônico, senão o BSUID. */
 export function recipient(c: Contact): string {
-  return c.waId ? '+' + c.waId : c.phone;
+  if (c.waId) return '+' + c.waId;
+  if (c.phone) return c.phone;
+  return c.bsuid ?? '';
 }

@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Deps } from '../server.js';
 import { parseWebhook, verifyMetaSignature, type WebhookItem } from '../channels/whatsapp.js';
 import { getTenantByPhoneNumberId, type Tenant } from '../tenants/repo.js';
-import { upsertContact, markInbound } from '../contacts/repo.js';
+import { upsertContact, upsertBsuidContact, markInbound } from '../contacts/repo.js';
 import { insertMessage, updateStatusByWamid } from '../messages/repo.js';
 import { QUEUES } from '../queue.js';
 
@@ -34,7 +34,9 @@ async function processItem(
   }
   const tenant = await tenantFor(item.phoneNumberId);
   if (!tenant || !tenant.active) return;
-  const contact = await upsertContact(deps.pool, tenant.id, item.from, item.name, item.waId);
+  const contact = item.from
+    ? await upsertContact(deps.pool, tenant.id, item.from, item.name, item.waId, item.bsuid)
+    : await upsertBsuidContact(deps.pool, tenant.id, item.bsuid!, item.name);
   const msg = await insertMessage(deps.pool, {
     tenantId: tenant.id,
     contactId: contact.id,
