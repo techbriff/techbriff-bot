@@ -1,6 +1,6 @@
 import { PgBoss } from 'pg-boss';
 
-export const QUEUES = { notify: 'notify', inbound: 'inbound', retention: 'retention' } as const;
+export const QUEUES = { notify: 'notify', inbound: 'inbound', retention: 'retention', sweeper: 'sweeper' } as const;
 
 export async function createQueue(url: string): Promise<PgBoss> {
   const boss = new PgBoss({ connectionString: url, max: 3 });
@@ -10,5 +10,6 @@ export async function createQueue(url: string): Promise<PgBoss> {
   // Respostas ficam velhas rápido; poucas tentativas e handler idempotente.
   await boss.createQueue(QUEUES.inbound, { retryLimit: 2, retryBackoff: true, retryDelay: 2 });
   await boss.createQueue(QUEUES.retention, { retryLimit: 1 });
+  await boss.createQueue(QUEUES.sweeper, { retryLimit: 1 });
   return boss;
 }

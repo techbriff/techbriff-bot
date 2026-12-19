@@ -6,6 +6,7 @@ import { buildServer } from '../../src/server.js';
 import { signSha256 } from '../../src/lib/hmac.js';
 import { handleNotify } from '../../src/notifier/worker.js';
 import { handleInbound } from '../../src/conversation/worker.js';
+import { drainWebhookProcessing } from '../../src/webhooks/routes.js';
 import type { AiClient, ToolDef } from '../../src/ai/types.js';
 
 let db: Awaited<ReturnType<typeof startTestDb>>;
@@ -61,6 +62,8 @@ describe('end to end', () => {
     } }] }] });
     const w = await app.inject({ method: 'POST', url: '/webhooks/whatsapp', payload: meta, headers: { 'content-type': 'application/json', 'x-hub-signature-256': signSha256(meta, 'meta-secret') } });
     expect(w.statusCode).toBe(200);
+    // R3: o webhook responde 200 antes de persistir/enfileirar o lote.
+    await drainWebhookProcessing();
     await drain();
     expect(seenTools[0]).toContain('consultarPedidos');
     expect(channel.calls.at(-1)).toEqual({ kind: 'text', to: '+5511999999999', body: 'Seu pedido 7 saiu para entrega!' });

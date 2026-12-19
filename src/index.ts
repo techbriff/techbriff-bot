@@ -8,6 +8,8 @@ import { createGeminiClient } from './ai/gemini.js';
 import { handleNotify } from './notifier/worker.js';
 import { handleInbound } from './conversation/worker.js';
 import { runRetention } from './admin/retention.js';
+import { runSweeper } from './admin/sweeper.js';
+import { drainWebhookProcessing } from './webhooks/routes.js';
 
 const config = loadConfig();
 const pool = createPool(config.databaseUrl);
@@ -40,12 +42,25 @@ await boss.work<{ tenantId: string; contactId: string; messageId: string }>(
 await boss.work(QUEUES.retention, async () => runRetention(pool, new Date()));
 await boss.schedule(QUEUES.retention, '0 3 * * *', null, { tz: 'America/Sao_Paulo' });
 
+// R2: recupera claims travados e trabalho órfão a cada 5 min (morte do
+// processo entre o claim e a conclusão, ou entre o INSERT e o enqueue).
+await boss.work(QUEUES.sweeper, async () => {
+  const r = await runSweeper(pool, boss, new Date());
+  if (r.inboundReleased || r.eventsRecovered || r.orphanEventsRequeued || r.orphanInboundRequeued) {
+    console.log('[sweeper]', r);
+  }
+});
+await boss.schedule(QUEUES.sweeper, '*/5 * * * *', null, { tz: 'America/Sao_Paulo' });
+
 const app = buildServer(deps);
 await app.listen({ port: config.port, host: '0.0.0.0' });
 console.log(`techbriff-bot ouvindo na porta ${config.port}`);
 
 const shutdown = async () => {
   await app.close();
+  // Aguarda o processamento em segundo plano do webhook (R3), com teto
+  // para não travar o deploy se o banco estiver lento.
+  await Promise.race([drainWebhookProcessing(), new Promise((r) => setTimeout(r, 15_000))]);
   await boss.stop({ graceful: true, timeout: 20_000 });
   await pool.end();
   process.exit(0);
