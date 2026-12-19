@@ -25,7 +25,7 @@ const deps: Deps = {
   now: () => new Date(),
 };
 
-await boss.work(QUEUES.notify, { localConcurrency: 4, includeMetadata: true }, async (jobs) => {
+await boss.work(QUEUES.notify, { localConcurrency: 4, groupConcurrency: 1, includeMetadata: true }, async (jobs) => {
   for (const job of jobs) {
     await handleNotify(deps, job.data as { eventRowId: string }, { lastAttempt: job.retryCount >= job.retryLimit });
   }
