@@ -54,7 +54,8 @@ async function reply(deps: Deps, tenant: Tenant, contact: Contact, body: string,
 async function handoff(deps: Deps, tenant: Tenant, contact: Contact, motivo: string) {
   // Só pausa o bot se alguém foi de fato avisado; senão o cliente ficaria 12 h sem resposta.
   if (!tenant.handoffPhone) return;
-  const who = contact.name ? `${contact.name} (${contact.phone})` : contact.phone;
+  const ident = contact.phone ?? contact.bsuid ?? 'sem identificador';
+  const who = contact.name ? `${contact.name} (${ident})` : ident;
   const res = await deps.channel.sendText(
     { phoneNumberId: tenant.waPhoneNumberId, accessToken: tenant.waAccessToken },
     tenant.handoffPhone,

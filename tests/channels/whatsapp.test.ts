@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createWhatsAppChannel, parseWebhook, verifyMetaSignature } from '../../src/channels/whatsapp.js';
+import { createWhatsAppChannel, isBsuid, parseWebhook, verifyMetaSignature } from '../../src/channels/whatsapp.js';
 import { signSha256 } from '../../src/lib/hmac.js';
 
 const creds = { phoneNumberId: 'PNID', accessToken: 'TOK' };
@@ -132,6 +132,104 @@ describe('whatsapp channel', () => {
     const ts = (items[0] as any).timestamp;
     expect(ts instanceof Date).toBe(true);
     expect(Number.isNaN(ts.getTime())).toBe(false);
+  });
+
+  it('parseWebhook aceita mensagem só com BSUID, sem from', () => {
+    const body = {
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                metadata: { phone_number_id: 'P' },
+                contacts: [{ user_id: 'BR.13491208655302741918', profile: { name: 'Ana', username: 'ana' } }],
+                messages: [
+                  {
+                    from_user_id: 'BR.13491208655302741918',
+                    id: 'w1',
+                    timestamp: '1',
+                    type: 'text',
+                    text: { body: 'oi' },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const items = parseWebhook(body);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      kind: 'message',
+      from: null,
+      waId: null,
+      bsuid: 'BR.13491208655302741918',
+      name: 'Ana',
+      text: 'oi',
+    });
+  });
+
+  it('parseWebhook mantém telefone e captura BSUID quando vêm os dois', () => {
+    const body = {
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                metadata: { phone_number_id: 'P' },
+                messages: [
+                  {
+                    from: '5511999999999',
+                    from_user_id: 'BR.123abc',
+                    id: 'w2',
+                    timestamp: '1',
+                    type: 'text',
+                    text: { body: 'oi' },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    expect(parseWebhook(body)[0]).toMatchObject({ from: '+5511999999999', bsuid: 'BR.123abc' });
+  });
+
+  it('parseWebhook descarta remetente sem telefone e sem BSUID válido', () => {
+    const body = {
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                metadata: { phone_number_id: 'P' },
+                messages: [
+                  { from_user_id: 'não-é-bsuid', id: 'w3', timestamp: '1', type: 'text', text: { body: 'oi' } },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    expect(parseWebhook(body)).toEqual([]);
+    expect(isBsuid('BR.123abc')).toBe(true);
+    expect(isBsuid('+5511999999999')).toBe(false);
+  });
+
+  it('sendText para BSUID usa recipient, não to', async () => {
+    const f = fakeFetch(200, { messages: [{ id: 'wamid.B' }] });
+    const ch = createWhatsAppChannel({ graphVersion: 'v23.0', fetch: f.fn });
+    await ch.sendText(creds, 'BR.13491208655302741918', 'olá');
+    expect(JSON.parse(f.calls[0].init.body as string)).toEqual({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      recipient: 'BR.13491208655302741918',
+      type: 'text',
+      text: { body: 'olá' },
+    });
   });
 
   it('verifyMetaSignature checks the raw body', () => {

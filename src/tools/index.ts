@@ -11,7 +11,10 @@ export function buildTools(
   onHandoff: (motivo: string) => void,
   fetchFn?: typeof fetch,
 ): ToolDef[] {
-  const byPhone = (path: string) => () => appGet(tenant, path, { phone: contact.phone }, fetchFn);
+  const byPhone = (path: string) => () =>
+    contact.phone
+      ? appGet(tenant, path, { phone: contact.phone }, fetchFn)
+      : Promise.resolve({ erro: 'cliente sem telefone (só BSUID); consulta por telefone indisponível' });
   const tools: ToolDef[] = [];
 
   if (tenant.appType === 'nham') {

@@ -29,13 +29,15 @@ export function createWhatsAppChannel(opts: { graphVersion: string; fetch?: type
     return { ok: false, permanent, error: msg };
   }
 
-  const to = (phone: string) => phone.replace(/^\+/, '');
+  // Telefone vai em `to`; BSUID (sem telefone) vai em `recipient`.
+  const dest = (id: string) =>
+    isBsuid(id) ? { recipient_type: 'individual', recipient: id } : { to: id.replace(/^\+/, '') };
 
   return {
-    sendText: (creds, phone, body) => post(creds, { to: to(phone), type: 'text', text: { body } }),
+    sendText: (creds, phone, body) => post(creds, { ...dest(phone), type: 'text', text: { body } }),
     sendTemplate: (creds, phone, name, language, params) =>
       post(creds, {
-        to: to(phone),
+        ...dest(phone),
         type: 'template',
         template: {
           name,
@@ -46,6 +48,11 @@ export function createWhatsAppChannel(opts: { graphVersion: string; fetch?: type
   };
 }
 
+/** BSUID: código do país + ponto + até 128 alfanuméricos (ex.: BR.13491208655302741918). */
+export function isBsuid(id: string): boolean {
+  return /^[A-Z]{2}(\.ENT)?\.[A-Za-z0-9]{1,128}$/.test(id);
+}
+
 export function verifyMetaSignature(rawBody: Buffer, appSecret: string, header?: string): boolean {
   return verifySha256(rawBody, appSecret, header);
 }
@@ -54,8 +61,9 @@ export type WebhookItem =
   | {
       kind: 'message';
       phoneNumberId: string;
-      from: string;
-      waId: string;
+      from: string | null;
+      waId: string | null;
+      bsuid: string | null;
       wamid: string;
       name: string | null;
       text: string | null;
@@ -90,21 +98,31 @@ export function parseWebhook(body: unknown): WebhookItem[] {
       const pnid = v?.metadata?.phone_number_id;
       if (!pnid) continue;
       const names = new Map<string, string>();
-      for (const c of v.contacts ?? []) if (c?.wa_id) names.set(c.wa_id, c.profile?.name ?? null);
+      for (const c of v.contacts ?? []) {
+        if (c?.wa_id) names.set(c.wa_id, c.profile?.name ?? null);
+        if (c?.user_id) names.set(c.user_id, c.profile?.name ?? null);
+      }
       for (const m of v.messages ?? []) {
         if (IGNORED_TYPES.has(m?.type)) continue;
         const from = m?.from ? normalizePhone(String(m.from)) : null;
-        if (!from || !m.id) {
-          console.warn('[webhook] mensagem ignorada: remetente inválido', { from: m?.from, wamid: m?.id });
+        const bsuidRaw = m?.from_user_id ? String(m.from_user_id) : null;
+        const bsuid = bsuidRaw && isBsuid(bsuidRaw) ? bsuidRaw : null;
+        if ((!from && !bsuid) || !m.id) {
+          console.warn('[webhook] mensagem ignorada: remetente inválido', {
+            from: m?.from,
+            from_user_id: m?.from_user_id,
+            wamid: m?.id,
+          });
           continue;
         }
         out.push({
           kind: 'message',
           phoneNumberId: pnid,
           from,
-          waId: String(m.from),
+          waId: m.from ? String(m.from) : null,
+          bsuid,
           wamid: m.id,
-          name: names.get(m.from) ?? null,
+          name: (m.from ? names.get(m.from) : null) ?? (bsuid ? names.get(bsuid) : null) ?? null,
           text: textOf(m),
           type: textOf(m) !== null ? 'text' : (m.type ?? 'unknown'),
           // Sem timestamp, usa agora em vez de Invalid Date — que quebraria
