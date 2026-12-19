@@ -57,7 +57,13 @@ export async function getMessage(pool: pg.Pool, id: string): Promise<Message | n
 
 export async function recentMessages(pool: pg.Pool, contactId: string, limit = 10): Promise<Message[]> {
   const r = await pool.query(
-    'SELECT * FROM (SELECT * FROM messages WHERE contact_id = $1 ORDER BY created_at DESC LIMIT $2) x ORDER BY created_at ASC',
+    `SELECT * FROM (
+       SELECT * FROM messages WHERE contact_id = $1
+         -- Respostas que o cliente nunca recebeu não entram no histórico (R8).
+         AND NOT (direction = 'out' AND status = 'failed')
+       -- Ordem determinística: o timestamp da Meta tem precisão de segundos (R7).
+       ORDER BY created_at DESC, id DESC LIMIT $2
+     ) x ORDER BY created_at ASC, id ASC`,
     [contactId, limit],
   );
   return r.rows.map(map);

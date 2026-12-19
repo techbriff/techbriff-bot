@@ -53,6 +53,7 @@ export async function runSweeper(pool: pg.Pool, boss: PgBoss, now: Date): Promis
     [staleSince],
   );
   result.inboundReleased = stuckInbound.rowCount ?? 0;
+  const releasedIds = new Set(stuckInbound.rows.map((r: any) => r.id));
   for (const m of stuckInbound.rows) {
     try {
       await boss.send(
@@ -111,12 +112,14 @@ export async function runSweeper(pool: pg.Pool, boss: PgBoss, now: Date): Promis
   }
 
   // 4. Mensagens inbound órfãs: gravadas sem handled_at e sem job na fila.
+  // Mensagens liberadas no passo 1 já foram reenfileiradas e ficam de fora.
   const orphanInbound = await pool.query(
     `SELECT id, tenant_id, contact_id FROM messages
      WHERE direction = 'in' AND handled_at IS NULL AND created_at < $1`,
     [staleSince],
   );
   for (const m of orphanInbound.rows) {
+    if (releasedIds.has(m.id)) continue;
     try {
       await boss.send(
         QUEUES.inbound,
