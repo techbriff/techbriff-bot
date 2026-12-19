@@ -22,4 +22,14 @@ describe('migrate', () => {
   it('is idempotent', async () => {
     await expect(migrate(db.pool)).resolves.toBeUndefined();
   });
+
+  // Produção: a 005 foi aplicada manualmente pelo editor SQL antes do
+  // deploy, sem registro em schema_migrations. Na subida ela roda de
+  // novo sobre um banco que já tem coluna/constraint/índice.
+  it('reaplica a 005 já aplicada manualmente sem quebrar', async () => {
+    await db.pool.query("DELETE FROM schema_migrations WHERE version = '005_bsuid.sql'");
+    await expect(migrate(db.pool)).resolves.toBeUndefined();
+    const r = await db.pool.query("SELECT 1 FROM schema_migrations WHERE version = '005_bsuid.sql'");
+    expect(r.rowCount).toBe(1);
+  });
 });
