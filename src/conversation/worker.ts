@@ -7,6 +7,17 @@ import { buildSystemPrompt } from './prompt.js';
 import { isPhoneLimited, consumeAiQuota } from './limits.js';
 import { optCommand } from './optout.js';
 import type { ChatTurn } from '../ai/types.js';
+import type { SendResult } from '../channels/channel.js';
+
+/** Erro de envio do WhatsApp. `permanent` indica que retentar não resolve (nº inválido, token expirado...). */
+export class SendFailedError extends Error {
+  readonly permanent: boolean;
+  constructor(res: Extract<SendResult, { ok: false }>) {
+    super(res.error);
+    this.name = 'SendFailedError';
+    this.permanent = res.permanent;
+  }
+}
 
 export const FALLBACK_TEXT = 'Já vou verificar e te respondo em instantes.';
 export const MEDIA_TEXT = 'Por enquanto eu só consigo ler mensagens de texto. Pode escrever sua dúvida?';
@@ -17,13 +28,16 @@ const HUMAN_MS = 12 * 3600_000;
 
 type Ctx = { sent: boolean };
 
-async function reply(deps: Deps, tenant: Tenant, contact: Contact, body: string, ctx?: Ctx) {
-  if (ctx) ctx.sent = true;
+async function reply(deps: Deps, tenant: Tenant, contact: Contact, body: string, ctx?: Ctx): Promise<void> {
   const res = await deps.channel.sendText({ phoneNumberId: tenant.waPhoneNumberId, accessToken: tenant.waAccessToken }, recipient(contact), body);
+  // Marcado só quando o envio de fato aconteceu: se o insert abaixo falhar, não retentamos (não duplicar).
+  if (res.ok && ctx) ctx.sent = true;
   await insertMessage(deps.pool, {
     tenantId: tenant.id, contactId: contact.id, direction: 'out', kind: 'text', body,
     wamid: res.ok ? res.wamid : null, status: res.ok ? 'sent' : 'failed', error: res.ok ? null : res.error,
   });
+  // Falha de envio não é silenciada: quem chamou decide (retry ou falha visível).
+  if (!res.ok) throw new SendFailedError(res);
 }
 
 async function handoff(deps: Deps, tenant: Tenant, contact: Contact, motivo: string) {
@@ -78,7 +92,16 @@ export async function handleInbound(deps: Deps, job: { tenantId: string; contact
       'UPDATE messages SET handled_at = now() WHERE id = $1 AND handled_at IS NULL RETURNING id',
       [msg.id],
     );
-    if (claimed.rowCount) await reply(deps, tenant, contact, cmd === 'out' ? OPT_OUT_TEXT : OPT_IN_TEXT);
+    if (claimed.rowCount) {
+      try {
+        await reply(deps, tenant, contact, cmd === 'out' ? OPT_OUT_TEXT : OPT_IN_TEXT);
+      } catch (e) {
+        // A mudança de opt-out/opt-in já foi gravada; a confirmação é best-effort.
+        // A falha fica registrada (mensagem out com status='failed') e o sweeper
+        // libera o claim para uma nova tentativa.
+        console.error('[inbound] falha ao confirmar opt-out/opt-in', msg.id, e);
+      }
+    }
     return;
   }
 
@@ -102,6 +125,13 @@ export async function handleInbound(deps: Deps, job: { tenantId: string; contact
   try {
     await respond(deps, tenant, contact, msg, now, ctx);
   } catch (e) {
+    if (e instanceof SendFailedError && e.permanent) {
+      // Erro permanente (número inválido, token expirado): retentar não resolve.
+      // A falha já está registrada (mensagem out com status='failed', visível em
+      // /admin/failures). Mantém o claim para não gastar cota/IA à toa no retry.
+      console.error('[inbound] envio falhou (permanente); sem retry', msg.id, e.message);
+      return;
+    }
     if (!ctx.sent) {
       await deps.pool.query('UPDATE messages SET handled_at = NULL WHERE id = $1', [msg.id]).catch(() => {});
       throw e;

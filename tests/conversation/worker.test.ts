@@ -213,6 +213,46 @@ describe('handleInbound', () => {
     expect(ch.calls.map((c) => c.body)).not.toContain(MEDIA_TEXT);
   });
 
+  it('releases the message for retry when the reply fails temporarily', async () => {
+    const s = await setup();
+    let n = 0;
+    const ch = fakeChannel(() => (++n === 1
+      ? { ok: false, permanent: false, error: 'meta 500' }
+      : { ok: true, wamid: 'wamid.retry' }));
+    const a = fakeAi(async () => ok('oi'));
+    const deps = makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW });
+    await expect(handleInbound(deps, s.job)).rejects.toThrow('meta 500');
+    await handleInbound(deps, s.job);
+    expect(ch.calls).toHaveLength(2);
+    const outs = await db.pool.query("SELECT status FROM messages WHERE contact_id=$1 AND direction='out'", [s.c.id]);
+    expect(outs.rows.map((r) => r.status).sort()).toEqual(['failed', 'sent']);
+  });
+
+  it('does not retry a permanent send failure and keeps the failure visible', async () => {
+    const s = await setup();
+    const ch = fakeChannel({ ok: false, permanent: true, error: 'meta 400 code 131047: número inválido' });
+    const a = fakeAi(async () => ok('oi'));
+    const deps = makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW });
+    await handleInbound(deps, s.job);
+    await handleInbound(deps, s.job);
+    expect(ch.calls).toHaveLength(1);
+    expect(a.inputs).toHaveLength(1);
+    const out = await db.pool.query("SELECT status, error FROM messages WHERE contact_id=$1 AND direction='out'", [s.c.id]);
+    expect(out.rows).toEqual([{ status: 'failed', error: 'meta 400 code 131047: número inválido' }]);
+    const m = await db.pool.query('SELECT handled_at FROM messages WHERE id=$1', [s.job.messageId]);
+    expect(m.rows[0].handled_at).not.toBeNull();
+  });
+
+  it('keeps the opt-out when the confirmation reply fails', async () => {
+    const s = await setup({ body: 'PARAR' });
+    const ch = fakeChannel({ ok: false, permanent: false, error: 'meta 500' });
+    await handleInbound(makeDeps(db.pool, { channel: ch, now: () => NOW }), s.job);
+    const r = await db.pool.query('SELECT opted_out_at FROM contacts WHERE id=$1', [s.c.id]);
+    expect(r.rows[0].opted_out_at).not.toBeNull();
+    const out = await db.pool.query("SELECT status FROM messages WHERE contact_id=$1 AND direction='out'", [s.c.id]);
+    expect(out.rows[0].status).toBe('failed');
+  });
+
   it('PARAR descadastra dos avisos, confirma e não chama a IA', async () => {
     const s = await setup({ body: 'PARAR' });
     const ch = fakeChannel();

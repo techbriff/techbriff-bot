@@ -8,13 +8,14 @@ import { renderFallback, renderTemplateParams, MissingVariableError } from './re
 export class TemporaryError extends Error {}
 
 async function finish(deps: Deps, id: string, status: 'sent' | 'skipped' | 'failed', error: string | null = null) {
-  await deps.pool.query('UPDATE events SET status=$2, error=$3 WHERE id=$1', [id, status, error]);
+  await deps.pool.query('UPDATE events SET status=$2, error=$3, sending_since = NULL WHERE id=$1', [id, status, error]);
 }
 
 export async function handleNotify(deps: Deps, job: { eventRowId: string }, opts: { lastAttempt?: boolean } = {}): Promise<void> {
   // Reserva o evento: só um worker envia, e um retry nunca reenvia o que a Meta já aceitou.
+  // sending_since marca o início do lease (R2): se o processo morrer aqui, o sweeper recupera.
   const r = await deps.pool.query(
-    "UPDATE events SET status = 'sending' WHERE id = $1 AND status = 'received' RETURNING *",
+    "UPDATE events SET status = 'sending', sending_since = now() WHERE id = $1 AND status = 'received' RETURNING *",
     [job.eventRowId],
   );
   const ev = r.rows[0];
@@ -23,7 +24,7 @@ export async function handleNotify(deps: Deps, job: { eventRowId: string }, opts
   try {
     accepted = await deliver(deps, ev, opts);
   } catch (e) {
-    if (!accepted) await deps.pool.query("UPDATE events SET status = 'received' WHERE id = $1", [ev.id]).catch(() => {});
+    if (!accepted) await deps.pool.query("UPDATE events SET status = 'received', sending_since = NULL WHERE id = $1", [ev.id]).catch(() => {});
     throw e;
   }
 }
