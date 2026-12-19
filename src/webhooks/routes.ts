@@ -36,8 +36,15 @@ async function processItem(
   if (!tenant || !tenant.active) return;
   const contact = await upsertContact(deps.pool, tenant.id, item.from, item.name, item.waId);
   const msg = await insertMessage(deps.pool, {
-    tenantId: tenant.id, contactId: contact.id, direction: 'in', kind: 'text', body: item.text, type: item.type,
-    wamid: item.wamid, status: 'received', createdAt: item.timestamp,
+    tenantId: tenant.id,
+    contactId: contact.id,
+    direction: 'in',
+    kind: 'text',
+    body: item.text,
+    type: item.type,
+    wamid: item.wamid,
+    status: 'received',
+    createdAt: item.timestamp,
   });
   if (!msg.inserted) return;
   await markInbound(deps.pool, contact.id, item.timestamp);
@@ -59,7 +66,8 @@ async function processItem(
 async function processBatch(deps: Deps, items: WebhookItem[]): Promise<void> {
   const tenants = new Map<string, Tenant | null>();
   const tenantFor = async (pnid: string) => {
-    if (!tenants.has(pnid)) tenants.set(pnid, await getTenantByPhoneNumberId(deps.pool, deps.config.encryptionKey, pnid));
+    if (!tenants.has(pnid))
+      tenants.set(pnid, await getTenantByPhoneNumberId(deps.pool, deps.config.encryptionKey, pnid));
     return tenants.get(pnid)!;
   };
   // Sequencial, na ordem do lote (status depois da mensagem). Um item com
@@ -84,7 +92,10 @@ export function webhookRoutes(app: FastifyInstance, deps: Deps) {
 
   app.post('/webhooks/whatsapp', async (req, reply) => {
     const sig = req.headers['x-hub-signature-256'];
-    if (!req.rawBody || !verifyMetaSignature(req.rawBody, deps.config.metaAppSecret, typeof sig === 'string' ? sig : undefined)) {
+    if (
+      !req.rawBody ||
+      !verifyMetaSignature(req.rawBody, deps.config.metaAppSecret, typeof sig === 'string' ? sig : undefined)
+    ) {
       return reply.code(401).send();
     }
     // Ack imediato (spec §6.2): o lote é processado em segundo plano.

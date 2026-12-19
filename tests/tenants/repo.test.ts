@@ -4,8 +4,12 @@ import { KEY, makeTenant } from '../helpers/fixtures.js';
 import { getTenant, getTenantByPhoneNumberId } from '../../src/tenants/repo.js';
 
 let db: Awaited<ReturnType<typeof startTestDb>>;
-beforeAll(async () => { db = await startTestDb(); });
-afterAll(async () => { await db.stop(); });
+beforeAll(async () => {
+  db = await startTestDb();
+});
+afterAll(async () => {
+  await db.stop();
+});
 
 describe('tenants repo', () => {
   it('stores secrets encrypted and reads them back in clear', async () => {

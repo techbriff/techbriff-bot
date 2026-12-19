@@ -9,6 +9,7 @@ import { handleNotify } from './notifier/worker.js';
 import { handleInbound } from './conversation/worker.js';
 import { runRetention } from './admin/retention.js';
 import { runSweeper } from './admin/sweeper.js';
+import { sendFailuresDigest } from './admin/digest.js';
 import { drainWebhookProcessing } from './webhooks/routes.js';
 
 const config = loadConfig();
@@ -51,6 +52,14 @@ await boss.work(QUEUES.sweeper, async () => {
   }
 });
 await boss.schedule(QUEUES.sweeper, '*/5 * * * *', null, { tz: 'America/Sao_Paulo' });
+
+// R6: resumo diário de falhas (08:00). Só envia se houver falhas ou
+// tenant sem handoff com erros de IA; sem ALERT_WEBHOOK_URL, só loga.
+await boss.work(QUEUES.digest, async () => {
+  const r = await sendFailuresDigest(pool, config, new Date());
+  console.log('[digest]', r.sent ? 'enviado' : `não enviado: ${r.reason}`);
+});
+await boss.schedule(QUEUES.digest, '0 8 * * *', null, { tz: 'America/Sao_Paulo' });
 
 const app = buildServer(deps);
 await app.listen({ port: config.port, host: '0.0.0.0' });

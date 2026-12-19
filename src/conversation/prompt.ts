@@ -2,8 +2,10 @@ import type { Tenant, AppType } from '../tenants/repo.js';
 
 const ROLE: Record<AppType, string> = {
   nham: 'o assistente de WhatsApp do restaurante "{name}". Você ajuda clientes com dúvidas sobre pedidos, horário, cardápio e entrega.',
-  habitae: 'o assistente de WhatsApp de "{name}". Você ajuda clientes com dúvidas sobre suas entregas (data, horário, status).',
-  vision: 'o assistente de WhatsApp de "{name}", serviço de monitoramento de câmeras. Você ajuda clientes com dúvidas sobre alertas e status das câmeras.',
+  habitae:
+    'o assistente de WhatsApp de "{name}". Você ajuda clientes com dúvidas sobre suas entregas (data, horário, status).',
+  vision:
+    'o assistente de WhatsApp de "{name}", serviço de monitoramento de câmeras. Você ajuda clientes com dúvidas sobre alertas e status das câmeras.',
 };
 
 const OFFER: Record<AppType, string> = {

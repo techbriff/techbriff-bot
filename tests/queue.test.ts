@@ -3,8 +3,12 @@ import { startTestDb } from './helpers/db.js';
 import { createQueue, QUEUES } from '../src/queue.js';
 
 let db: Awaited<ReturnType<typeof startTestDb>>;
-beforeAll(async () => { db = await startTestDb(); });
-afterAll(async () => { await db.stop(); });
+beforeAll(async () => {
+  db = await startTestDb();
+});
+afterAll(async () => {
+  await db.stop();
+});
 
 describe('createQueue', () => {
   it('creates the queues with retries', async () => {
@@ -15,7 +19,7 @@ describe('createQueue', () => {
       expect(q?.retryBackoff).toBe(true);
       expect((await boss.getQueue(QUEUES.inbound))?.retryLimit).toBe(2);
     } finally {
-      await boss.stop({ graceful: false, wait: true });
+      await boss.stop({ graceful: false });
     }
   });
 });

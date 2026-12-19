@@ -4,14 +4,27 @@ import { appGet } from '../../src/tools/appClient.js';
 import { tenantInput } from '../helpers/fixtures.js';
 import type { Contact } from '../../src/contacts/repo.js';
 
-const contact: Contact = { id: 'c1', tenantId: 't1', phone: '+5511999999999', name: null, optedInAt: null, lastInboundAt: null, mode: 'bot', humanUntil: null };
-const tenant = (appType: 'nham' | 'habitae' | 'vision') => ({ id: 't1', ...tenantInput({ appType, appApiUrl: 'https://app.test/api/' }) });
+const contact: Contact = {
+  id: 'c1',
+  tenantId: 't1',
+  phone: '+5511999999999',
+  name: null,
+  optedInAt: null,
+  lastInboundAt: null,
+  mode: 'bot',
+  humanUntil: null,
+};
+const tenant = (appType: 'nham' | 'habitae' | 'vision') => ({
+  id: 't1',
+  ...tenantInput({ appType, appApiUrl: 'https://app.test/api/' }),
+});
 
 function recFetch(status = 200, body: unknown = { ok: 1 }) {
   const urls: string[] = [];
   const headers: any[] = [];
   const fn = (async (url: string, init: RequestInit) => {
-    urls.push(url); headers.push(init.headers);
+    urls.push(url);
+    headers.push(init.headers);
     return new Response(JSON.stringify(body), { status });
   }) as unknown as typeof fetch;
   return { fn, urls, headers };
@@ -36,7 +49,9 @@ describe('buildTools', () => {
 
   it('transferirParaHumano calls onHandoff with the reason', async () => {
     const reasons: string[] = [];
-    const t = buildTools(tenant('vision'), contact, (m) => reasons.push(m)).find((x) => x.name === 'transferirParaHumano')!;
+    const t = buildTools(tenant('vision'), contact, (m) => reasons.push(m)).find(
+      (x) => x.name === 'transferirParaHumano',
+    )!;
     await t.run({ motivo: 'cliente pediu atendente' });
     expect(reasons).toEqual(['cliente pediu atendente']);
   });

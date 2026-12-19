@@ -1,8 +1,16 @@
 // Comandos para parar/voltar a receber avisos. Só a mensagem inteira conta,
 // para "cancelar meu pedido" ou "quero parar de pagar frete" não virarem descadastro.
 const OUT = new Set([
-  'parar', 'pare', 'sair', 'stop', 'descadastrar', 'parar avisos', 'cancelar avisos',
-  'nao quero receber avisos', 'nao quero mais receber avisos', 'nao quero mais receber mensagens',
+  'parar',
+  'pare',
+  'sair',
+  'stop',
+  'descadastrar',
+  'parar avisos',
+  'cancelar avisos',
+  'nao quero receber avisos',
+  'nao quero mais receber avisos',
+  'nao quero mais receber mensagens',
 ]);
 const IN = new Set(['receber avisos', 'voltar a receber avisos', 'quero receber avisos']);
 

@@ -10,6 +10,8 @@ export type Config = {
   geminiApiKey: string;
   geminiModel: string;
   adminToken: string;
+  /** Webhook (ex.: Slack/Discord) que recebe o resumo diário de falhas. Vazio = desligado. */
+  alertWebhookUrl?: string;
 };
 
 const schema = z.object({
@@ -22,6 +24,7 @@ const schema = z.object({
   GEMINI_API_KEY: z.string().min(1),
   GEMINI_MODEL: z.string().min(1),
   ADMIN_TOKEN: z.string().min(1),
+  ALERT_WEBHOOK_URL: z.string().url().optional(),
 });
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -43,5 +46,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     geminiApiKey: e.GEMINI_API_KEY,
     geminiModel: e.GEMINI_MODEL,
     adminToken: e.ADMIN_TOKEN,
+    alertWebhookUrl: e.ALERT_WEBHOOK_URL,
   };
 }

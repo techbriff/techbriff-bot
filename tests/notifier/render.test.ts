@@ -1,8 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { renderTemplateParams, renderFallback, MissingVariableError, type TemplateRow } from '../../src/notifier/render.js';
+import {
+  renderTemplateParams,
+  renderFallback,
+  MissingVariableError,
+  type TemplateRow,
+} from '../../src/notifier/render.js';
 
 const t: TemplateRow = {
-  eventType: 'order.dispatched', waTemplateName: 'pedido_saiu', language: 'pt_BR',
+  eventType: 'order.dispatched',
+  waTemplateName: 'pedido_saiu',
+  language: 'pt_BR',
   variables: ['data.orderNumber', 'data.eta'],
   fallbackText: 'Seu pedido {{data.orderNumber}} saiu! Chega em {{data.eta}}.',
 };

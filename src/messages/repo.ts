@@ -34,18 +34,40 @@ export async function insertMessage(pool: pg.Pool, m: NewMessage): Promise<{ id:
     `INSERT INTO messages (tenant_id, contact_id, direction, kind, body, type, template_name, wamid, status, error, event_id, created_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12, now()))
      ON CONFLICT (wamid) DO NOTHING RETURNING id`,
-    [m.tenantId, m.contactId, m.direction, m.kind, m.body ?? null, m.type ?? 'text', m.templateName ?? null,
-      m.wamid ?? null, m.status, m.error ?? null, m.eventId ?? null, m.createdAt ?? null],
+    [
+      m.tenantId,
+      m.contactId,
+      m.direction,
+      m.kind,
+      m.body ?? null,
+      m.type ?? 'text',
+      m.templateName ?? null,
+      m.wamid ?? null,
+      m.status,
+      m.error ?? null,
+      m.eventId ?? null,
+      m.createdAt ?? null,
+    ],
   );
   if (r.rows[0]) return { id: r.rows[0].id, inserted: true };
   const ex = await pool.query('SELECT id FROM messages WHERE wamid = $1', [m.wamid]);
   return { id: ex.rows[0].id, inserted: false };
 }
 
-export async function updateStatusByWamid(pool: pg.Pool, wamid: string, status: MessageStatus, error?: string | null): Promise<boolean> {
+export async function updateStatusByWamid(
+  pool: pg.Pool,
+  wamid: string,
+  status: MessageStatus,
+  error?: string | null,
+): Promise<boolean> {
+  // Só aceita progressão (3.13): um status atrasado não sobrescreve um mais
+  // avançado (ex.: 'read' voltando para 'sent'). 'failed' é terminal.
+  const rank: Record<MessageStatus, number> = { queued: 0, received: 1, sent: 2, delivered: 3, read: 4, failed: 5 };
   const r = await pool.query(
-    'UPDATE messages SET status = $2, error = COALESCE($3, error), updated_at = now() WHERE wamid = $1',
-    [wamid, status, error ?? null],
+    `UPDATE messages SET status = $2, error = COALESCE($3, error), updated_at = now() WHERE wamid = $1
+     AND $4 > CASE status WHEN 'queued' THEN 0 WHEN 'received' THEN 1 WHEN 'sent' THEN 2
+       WHEN 'delivered' THEN 3 WHEN 'read' THEN 4 WHEN 'failed' THEN 5 ELSE -1 END`,
+    [wamid, status, error ?? null, rank[status]],
   );
   return (r.rowCount ?? 0) > 0;
 }
@@ -71,7 +93,14 @@ export async function recentMessages(pool: pg.Pool, contactId: string, limit = 1
 
 function map(r: any): Message {
   return {
-    id: r.id, contactId: r.contact_id, direction: r.direction, kind: r.kind, body: r.body, type: r.type,
-    wamid: r.wamid, status: r.status, createdAt: r.created_at,
+    id: r.id,
+    contactId: r.contact_id,
+    direction: r.direction,
+    kind: r.kind,
+    body: r.body,
+    type: r.type,
+    wamid: r.wamid,
+    status: r.status,
+    createdAt: r.created_at,
   };
 }

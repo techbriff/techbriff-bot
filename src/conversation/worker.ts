@@ -21,7 +21,8 @@ export class SendFailedError extends Error {
 
 export const FALLBACK_TEXT = 'Já vou verificar e te respondo em instantes.';
 export const MEDIA_TEXT = 'Por enquanto eu só consigo ler mensagens de texto. Pode escrever sua dúvida?';
-export const OPT_OUT_TEXT = 'Pronto, você não vai mais receber avisos automáticos por aqui. Se mudar de ideia, mande RECEBER AVISOS.';
+export const OPT_OUT_TEXT =
+  'Pronto, você não vai mais receber avisos automáticos por aqui. Se mudar de ideia, mande RECEBER AVISOS.';
 export const OPT_IN_TEXT = 'Combinado, você voltou a receber os avisos por aqui. Para parar, mande PARAR.';
 export const PHONE_LIMIT_TEXT = 'Recebi muitas mensagens seguidas. Aguarde um pouquinho que já te respondemos.';
 const HUMAN_MS = 12 * 3600_000;
@@ -29,12 +30,22 @@ const HUMAN_MS = 12 * 3600_000;
 type Ctx = { sent: boolean };
 
 async function reply(deps: Deps, tenant: Tenant, contact: Contact, body: string, ctx?: Ctx): Promise<void> {
-  const res = await deps.channel.sendText({ phoneNumberId: tenant.waPhoneNumberId, accessToken: tenant.waAccessToken }, recipient(contact), body);
+  const res = await deps.channel.sendText(
+    { phoneNumberId: tenant.waPhoneNumberId, accessToken: tenant.waAccessToken },
+    recipient(contact),
+    body,
+  );
   // Marcado só quando o envio de fato aconteceu: se o insert abaixo falhar, não retentamos (não duplicar).
   if (res.ok && ctx) ctx.sent = true;
   await insertMessage(deps.pool, {
-    tenantId: tenant.id, contactId: contact.id, direction: 'out', kind: 'text', body,
-    wamid: res.ok ? res.wamid : null, status: res.ok ? 'sent' : 'failed', error: res.ok ? null : res.error,
+    tenantId: tenant.id,
+    contactId: contact.id,
+    direction: 'out',
+    kind: 'text',
+    body,
+    wamid: res.ok ? res.wamid : null,
+    status: res.ok ? 'sent' : 'failed',
+    error: res.ok ? null : res.error,
   });
   // Falha de envio não é silenciada: quem chamou decide (retry ou falha visível).
   if (!res.ok) throw new SendFailedError(res);
@@ -73,7 +84,10 @@ function toHistory(msgs: { direction: 'in' | 'out'; body: string | null }[]): Ch
   return out;
 }
 
-export async function handleInbound(deps: Deps, job: { tenantId: string; contactId: string; messageId: string }): Promise<void> {
+export async function handleInbound(
+  deps: Deps,
+  job: { tenantId: string; contactId: string; messageId: string },
+): Promise<void> {
   const now = deps.now();
   const tenant = await getTenant(deps.pool, deps.config.encryptionKey, job.tenantId);
   const contact = await getContact(deps.pool, job.contactId);
@@ -84,7 +98,10 @@ export async function handleInbound(deps: Deps, job: { tenantId: string; contact
   const cmd = msg.type === 'text' ? optCommand(msg.body) : null;
   if (cmd) {
     if (cmd === 'out') {
-      await deps.pool.query('UPDATE contacts SET opted_out_at = COALESCE(opted_out_at, $2) WHERE id = $1', [contact.id, now]);
+      await deps.pool.query('UPDATE contacts SET opted_out_at = COALESCE(opted_out_at, $2) WHERE id = $1', [
+        contact.id,
+        now,
+      ]);
     } else {
       await deps.pool.query('UPDATE contacts SET opted_out_at = NULL WHERE id = $1', [contact.id]);
     }
@@ -166,15 +183,24 @@ async function respond(
   }
 
   let handoffReason: string | null = null;
-  const tools = buildTools(tenant, contact, (m) => { handoffReason = m; });
+  const tools = buildTools(tenant, contact, (m) => {
+    handoffReason = m;
+  });
   const history = toHistory(await recentMessages(deps.pool, contact.id, 10));
   const started = Date.now();
   const result = await deps.ai.chat({ system: buildSystemPrompt(tenant), history, tools });
 
   await deps.pool.query(
     'INSERT INTO ai_logs (message_id, model, tool_calls, tokens_in, tokens_out, latency_ms, error) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-    [msg.id, deps.ai.model, JSON.stringify(result.toolCalls), result.ok ? result.tokensIn : null,
-      result.ok ? result.tokensOut : null, Date.now() - started, result.ok ? null : result.error],
+    [
+      msg.id,
+      deps.ai.model,
+      JSON.stringify(result.toolCalls),
+      result.ok ? result.tokensIn : null,
+      result.ok ? result.tokensOut : null,
+      Date.now() - started,
+      result.ok ? null : result.error,
+    ],
   );
 
   if (!result.ok) {

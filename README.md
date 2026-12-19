@@ -31,6 +31,9 @@ Em desenvolvimento: `npm run dev`.
 | `WA_GRAPH_VERSION` | Versão da Graph API (padrão `v25.0`) |
 | `GEMINI_API_KEY` / `GEMINI_MODEL` | Chave e modelo do Gemini (use um modelo Flash) |
 | `ADMIN_TOKEN` | Token das rotas `/admin` |
+| `ALERT_WEBHOOK_URL` | (opcional) URL que recebe o resumo diário de falhas (08:00, America/Sao_Paulo) via POST JSON `{text, ...digest}`; vazio = digest só é logado, nada é enviado. O resumo lista eventos `failed`, mensagens `failed`, handoffs falhados, erros de IA e tenants sem `handoffPhone`. Pode ser disparado manualmente com `POST /admin/digest/run` |
+
+O digest de falhas é enviado uma vez por dia às 08:00 (America/Sao_Paulo) e só dispara quando há falhas nas últimas 24h ou tenants sem telefone de handoff com erros de IA; sem `ALERT_WEBHOOK_URL` ele apenas é registrado no log.
 
 ## Hospedagem no Render
 

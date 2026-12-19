@@ -8,15 +8,25 @@ import { handleInbound, FALLBACK_TEXT, MEDIA_TEXT, OPT_OUT_TEXT, OPT_IN_TEXT } f
 import type { AiClient, AiResult, ToolDef } from '../../src/ai/types.js';
 
 let db: Awaited<ReturnType<typeof startTestDb>>;
-beforeAll(async () => { db = await startTestDb(); });
-afterAll(async () => { await db.stop(); });
+beforeAll(async () => {
+  db = await startTestDb();
+});
+afterAll(async () => {
+  await db.stop();
+});
 
 const NOW = new Date('2026-11-09T15:00:00Z');
 let seq = 0;
 
 function fakeAi(behaviour: (input: { system: string; history: any[]; tools: ToolDef[] }) => Promise<AiResult>) {
   const inputs: any[] = [];
-  const ai: AiClient = { model: 'test-model', async chat(i) { inputs.push(i); return behaviour(i); } };
+  const ai: AiClient = {
+    model: 'test-model',
+    async chat(i) {
+      inputs.push(i);
+      return behaviour(i);
+    },
+  };
   return { ai, inputs };
 }
 const ok = (text: string): AiResult => ({ ok: true, text, toolCalls: [], tokensIn: 1, tokensOut: 1 });
@@ -27,13 +37,25 @@ async function setup(opts: { type?: string; body?: string | null; history?: numb
   const c = await upsertContact(db.pool, t.id, phone);
   for (let i = 0; i < (opts.history ?? 0); i++) {
     await insertMessage(db.pool, {
-      tenantId: t.id, contactId: c.id, direction: i % 2 ? 'out' : 'in', kind: 'text', body: 'h' + i, status: 'sent',
+      tenantId: t.id,
+      contactId: c.id,
+      direction: i % 2 ? 'out' : 'in',
+      kind: 'text',
+      body: 'h' + i,
+      status: 'sent',
       createdAt: new Date(NOW.getTime() - (60 - i) * 60_000),
     });
   }
   const m = await insertMessage(db.pool, {
-    tenantId: t.id, contactId: c.id, direction: 'in', kind: 'text', type: opts.type ?? 'text',
-    body: opts.body === undefined ? 'cadê meu pedido?' : opts.body, wamid: 'wamid.q' + seq, status: 'received', createdAt: NOW,
+    tenantId: t.id,
+    contactId: c.id,
+    direction: 'in',
+    kind: 'text',
+    type: opts.type ?? 'text',
+    body: opts.body === undefined ? 'cadê meu pedido?' : opts.body,
+    wamid: 'wamid.q' + seq,
+    status: 'received',
+    createdAt: NOW,
   });
   return { t, c, phone, job: { tenantId: t.id, contactId: c.id, messageId: m.id } };
 }
@@ -70,7 +92,10 @@ describe('handleInbound', () => {
     expect(hist[0].role).toBe('user');
     expect(a.inputs[0].system).toContain('Abrimos das 18h às 23h.');
     expect(a.inputs[0].tools.map((t: ToolDef) => t.name)).toContain('consultarPedidos');
-    const out = await db.pool.query("SELECT body, status FROM messages WHERE contact_id=$1 AND direction='out' AND body LIKE 'Seu pedido%'", [s.c.id]);
+    const out = await db.pool.query(
+      "SELECT body, status FROM messages WHERE contact_id=$1 AND direction='out' AND body LIKE 'Seu pedido%'",
+      [s.c.id],
+    );
     expect(out.rows[0].status).toBe('sent');
     const logs = await db.pool.query('SELECT model, error FROM ai_logs WHERE message_id=$1', [s.job.messageId]);
     expect(logs.rows[0]).toEqual({ model: 'test-model', error: null });
@@ -122,7 +147,15 @@ describe('handleInbound', () => {
     // por (created_at, id) da R7, um spam com o mesmo segundo empataria
     // com ela e o job deferiria para um job que não existe neste teste.
     for (let i = 0; i < 25; i++) {
-      await insertMessage(db.pool, { tenantId: s.t.id, contactId: s.c.id, direction: 'in', kind: 'text', body: 'spam', status: 'received', createdAt: new Date(NOW.getTime() - (i + 1) * 1000) });
+      await insertMessage(db.pool, {
+        tenantId: s.t.id,
+        contactId: s.c.id,
+        direction: 'in',
+        kind: 'text',
+        body: 'spam',
+        status: 'received',
+        createdAt: new Date(NOW.getTime() - (i + 1) * 1000),
+      });
     }
     const ch = fakeChannel();
     const a = fakeAi(async () => ok('x'));
@@ -147,7 +180,10 @@ describe('handleInbound', () => {
     const c = await upsertContact(db.pool, t.id, phone);
     const id1 = '10000000-0000-0000-0000-000000000001';
     const id2 = '10000000-0000-0000-0000-000000000002';
-    for (const [id, body] of [[id1, 'primeira'], [id2, 'segunda']] as const) {
+    for (const [id, body] of [
+      [id1, 'primeira'],
+      [id2, 'segunda'],
+    ] as const) {
       await db.pool.query(
         `INSERT INTO messages (id, tenant_id, contact_id, direction, kind, body, type, wamid, status, created_at)
          VALUES ($1,$2,$3,'in','text',$4,'text',$5,'received',$6)`,
@@ -168,8 +204,13 @@ describe('handleInbound', () => {
   it('excludes failed replies from the AI history', async () => {
     const s = await setup({ history: 2 });
     await insertMessage(db.pool, {
-      tenantId: s.t.id, contactId: s.c.id, direction: 'out', kind: 'text', body: 'resposta perdida',
-      status: 'failed', createdAt: new Date(NOW.getTime() - 30 * 60_000),
+      tenantId: s.t.id,
+      contactId: s.c.id,
+      direction: 'out',
+      kind: 'text',
+      body: 'resposta perdida',
+      status: 'failed',
+      createdAt: new Date(NOW.getTime() - 30 * 60_000),
     });
     const ch = fakeChannel();
     const a = fakeAi(async () => ok('oi'));
@@ -181,8 +222,14 @@ describe('handleInbound', () => {
   it('leaves a burst to the newest message job, which answers once with the full context', async () => {
     const s = await setup();
     const second = await insertMessage(db.pool, {
-      tenantId: s.t.id, contactId: s.c.id, direction: 'in', kind: 'text', body: 'é o pedido 7', wamid: 'wamid.burst' + seq,
-      status: 'received', createdAt: new Date(NOW.getTime() + 1000),
+      tenantId: s.t.id,
+      contactId: s.c.id,
+      direction: 'in',
+      kind: 'text',
+      body: 'é o pedido 7',
+      wamid: 'wamid.burst' + seq,
+      status: 'received',
+      createdAt: new Date(NOW.getTime() + 1000),
     });
     const ch = fakeChannel();
     const a = fakeAi(async () => ok('Seu pedido 7 saiu.'));
@@ -210,7 +257,10 @@ describe('handleInbound', () => {
     const s = await setup();
     const ch = fakeChannel();
     let calls = 0;
-    const a = fakeAi(async () => { if (++calls === 1) throw new Error('db blip'); return ok('oi'); });
+    const a = fakeAi(async () => {
+      if (++calls === 1) throw new Error('db blip');
+      return ok('oi');
+    });
     const deps = makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW });
     await expect(handleInbound(deps, s.job)).rejects.toThrow('db blip');
     await handleInbound(deps, s.job);
@@ -231,22 +281,36 @@ describe('handleInbound', () => {
     const ch: any = {
       async sendText(_c: any, to: string) {
         calls.push(to);
-        return to === '+5511988887777' ? { ok: false, permanent: true, error: 'meta 400 code 131047: fora da janela' } : { ok: true, wamid: 'w' + Math.random() };
+        return to === '+5511988887777'
+          ? { ok: false, permanent: true, error: 'meta 400 code 131047: fora da janela' }
+          : { ok: true, wamid: 'w' + Math.random() };
       },
-      async sendTemplate() { return { ok: true, wamid: 'x' }; },
+      async sendTemplate() {
+        return { ok: true, wamid: 'x' };
+      },
     };
     const a = fakeAi(async () => ({ ok: false, error: 'x', toolCalls: [] }));
     await handleInbound(makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW }), s.job);
     expect(calls).toEqual([s.phone, '+5511988887777']);
     expect((await getContact(db.pool, s.c.id))?.mode).toBe('bot');
-    const f = await db.pool.query("SELECT type, status, error FROM events WHERE tenant_id=$1", [s.t.id]);
-    expect(f.rows).toEqual([{ type: 'handoff.alert', status: 'failed', error: 'meta 400 code 131047: fora da janela' }]);
+    const f = await db.pool.query('SELECT type, status, error FROM events WHERE tenant_id=$1', [s.t.id]);
+    expect(f.rows).toEqual([
+      { type: 'handoff.alert', status: 'failed', error: 'meta 400 code 131047: fora da janela' },
+    ]);
   });
 
   it('applies the phone limit to media floods too', async () => {
     const s = await setup({ type: 'image', body: null });
     for (let i = 0; i < 25; i++) {
-      await insertMessage(db.pool, { tenantId: s.t.id, contactId: s.c.id, direction: 'in', kind: 'text', type: 'image', status: 'received', createdAt: new Date(NOW.getTime() - (i + 1) * 1000) });
+      await insertMessage(db.pool, {
+        tenantId: s.t.id,
+        contactId: s.c.id,
+        direction: 'in',
+        kind: 'text',
+        type: 'image',
+        status: 'received',
+        createdAt: new Date(NOW.getTime() - (i + 1) * 1000),
+      });
     }
     const ch = fakeChannel();
     await handleInbound(makeDeps(db.pool, { channel: ch, now: () => NOW }), s.job);
@@ -256,9 +320,9 @@ describe('handleInbound', () => {
   it('releases the message for retry when the reply fails temporarily', async () => {
     const s = await setup();
     let n = 0;
-    const ch = fakeChannel(() => (++n === 1
-      ? { ok: false, permanent: false, error: 'meta 500' }
-      : { ok: true, wamid: 'wamid.retry' }));
+    const ch = fakeChannel(() =>
+      ++n === 1 ? { ok: false, permanent: false, error: 'meta 500' } : { ok: true, wamid: 'wamid.retry' },
+    );
     const a = fakeAi(async () => ok('oi'));
     const deps = makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW });
     await expect(handleInbound(deps, s.job)).rejects.toThrow('meta 500');
@@ -277,7 +341,9 @@ describe('handleInbound', () => {
     await handleInbound(deps, s.job);
     expect(ch.calls).toHaveLength(1);
     expect(a.inputs).toHaveLength(1);
-    const out = await db.pool.query("SELECT status, error FROM messages WHERE contact_id=$1 AND direction='out'", [s.c.id]);
+    const out = await db.pool.query("SELECT status, error FROM messages WHERE contact_id=$1 AND direction='out'", [
+      s.c.id,
+    ]);
     expect(out.rows).toEqual([{ status: 'failed', error: 'meta 400 code 131047: número inválido' }]);
     const m = await db.pool.query('SELECT handled_at FROM messages WHERE id=$1', [s.job.messageId]);
     expect(m.rows[0].handled_at).not.toBeNull();
@@ -307,7 +373,15 @@ describe('handleInbound', () => {
   it('PARAR vale mesmo com mensagem mais nova na fila e com atendente humano', async () => {
     const s = await setup({ body: 'parar' });
     await setHuman(db.pool, s.c.id, new Date(NOW.getTime() + 3600_000));
-    await insertMessage(db.pool, { tenantId: s.t.id, contactId: s.c.id, direction: 'in', kind: 'text', body: 'obrigado', status: 'received', createdAt: new Date(NOW.getTime() + 1000) });
+    await insertMessage(db.pool, {
+      tenantId: s.t.id,
+      contactId: s.c.id,
+      direction: 'in',
+      kind: 'text',
+      body: 'obrigado',
+      status: 'received',
+      createdAt: new Date(NOW.getTime() + 1000),
+    });
     const ch = fakeChannel();
     await handleInbound(makeDeps(db.pool, { channel: ch, now: () => NOW }), s.job);
     const r = await db.pool.query('SELECT opted_out_at FROM contacts WHERE id=$1', [s.c.id]);

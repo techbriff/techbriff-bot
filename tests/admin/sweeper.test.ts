@@ -7,9 +7,15 @@ import { insertMessage } from '../../src/messages/repo.js';
 import { runSweeper, CLAIM_LEASE_MS } from '../../src/admin/sweeper.js';
 
 let db: Awaited<ReturnType<typeof startTestDb>>;
-beforeAll(async () => { db = await startTestDb(); });
-afterAll(async () => { await db.stop(); });
-beforeEach(async () => { await truncateAll(db.pool); });
+beforeAll(async () => {
+  db = await startTestDb();
+});
+afterAll(async () => {
+  await db.stop();
+});
+beforeEach(async () => {
+  await truncateAll(db.pool);
+});
 
 const NOW = new Date('2026-11-09T15:00:00Z');
 const OLD = new Date(NOW.getTime() - CLAIM_LEASE_MS - 60_000);
@@ -25,13 +31,24 @@ async function setup() {
 
 async function stuckInbound(tenantId: string, contactId: string, at: Date, withReply: boolean) {
   const m = await insertMessage(db.pool, {
-    tenantId, contactId, direction: 'in', kind: 'text', body: 'oi?', wamid: 'wamid.stuck' + seq + Math.random(),
-    status: 'received', createdAt: at,
+    tenantId,
+    contactId,
+    direction: 'in',
+    kind: 'text',
+    body: 'oi?',
+    wamid: 'wamid.stuck' + seq + Math.random(),
+    status: 'received',
+    createdAt: at,
   });
   await db.pool.query('UPDATE messages SET handled_at = $2 WHERE id = $1', [m.id, at]);
   if (withReply) {
     await insertMessage(db.pool, {
-      tenantId, contactId, direction: 'out', kind: 'text', body: 'resposta', status: 'sent',
+      tenantId,
+      contactId,
+      direction: 'out',
+      kind: 'text',
+      body: 'resposta',
+      status: 'sent',
       createdAt: new Date(at.getTime() + 60_000),
     });
   }
@@ -55,7 +72,10 @@ describe('runSweeper', () => {
     expect(r.inboundReleased).toBe(1);
     expect(r.inboundRequeued).toBe(1);
     expect(boss.sent).toHaveLength(1);
-    expect(boss.sent[0]).toMatchObject({ name: 'inbound', data: { tenantId: s.t.id, contactId: s.c.id, messageId: m.id } });
+    expect(boss.sent[0]).toMatchObject({
+      name: 'inbound',
+      data: { tenantId: s.t.id, contactId: s.c.id, messageId: m.id },
+    });
     const row = await db.pool.query('SELECT handled_at FROM messages WHERE id=$1', [m.id]);
     expect(row.rows[0].handled_at).toBeNull();
   });
@@ -90,7 +110,9 @@ describe('runSweeper', () => {
     expect(r.orphanEventsRequeued).toBe(0);
     expect(boss.sent).toHaveLength(1);
     expect(boss.sent[0]).toMatchObject({
-      name: 'notify', data: { eventRowId: id }, options: { group: { id: `${s.t.id}:${s.phone}` } },
+      name: 'notify',
+      data: { eventRowId: id },
+      options: { group: { id: `${s.t.id}:${s.phone}` } },
     });
     const row = await db.pool.query('SELECT status, sending_since FROM events WHERE id=$1', [id]);
     expect(row.rows[0]).toEqual({ status: 'received', sending_since: null });
@@ -100,7 +122,13 @@ describe('runSweeper', () => {
     const s = await setup();
     const evId = await eventRow(s.t.id, s.phone, 'received', OLD, null);
     const m = await insertMessage(db.pool, {
-      tenantId: s.t.id, contactId: s.c.id, direction: 'in', kind: 'text', body: 'órfã', status: 'received', createdAt: OLD,
+      tenantId: s.t.id,
+      contactId: s.c.id,
+      direction: 'in',
+      kind: 'text',
+      body: 'órfã',
+      status: 'received',
+      createdAt: OLD,
     });
     const boss = fakeBoss();
     const r = await runSweeper(db.pool, boss as any, NOW);
@@ -108,21 +136,35 @@ describe('runSweeper', () => {
     expect(r.orphanInboundRequeued).toBe(1);
     expect(boss.sent).toHaveLength(2);
     expect(boss.sent.map((j: any) => j.name).sort()).toEqual(['inbound', 'notify']);
-    expect(boss.sent.find((j: any) => j.name === 'notify').data).toEqual({ eventRowId: evId });
-    expect(boss.sent.find((j: any) => j.name === 'inbound').data).toEqual({ tenantId: s.t.id, contactId: s.c.id, messageId: m.id });
+    expect(boss.sent.find((j: any) => j.name === 'notify')!.data).toEqual({ eventRowId: evId });
+    expect(boss.sent.find((j: any) => j.name === 'inbound')!.data).toEqual({
+      tenantId: s.t.id,
+      contactId: s.c.id,
+      messageId: m.id,
+    });
   });
 
   it('ignores fresh orphans', async () => {
     const s = await setup();
     await eventRow(s.t.id, s.phone, 'received', FRESH, null);
     await insertMessage(db.pool, {
-      tenantId: s.t.id, contactId: s.c.id, direction: 'in', kind: 'text', body: 'nova', status: 'received', createdAt: FRESH,
+      tenantId: s.t.id,
+      contactId: s.c.id,
+      direction: 'in',
+      kind: 'text',
+      body: 'nova',
+      status: 'received',
+      createdAt: FRESH,
     });
     const boss = fakeBoss();
     const r = await runSweeper(db.pool, boss as any, NOW);
     expect(r).toEqual({
-      inboundReleased: 0, inboundRequeued: 0, eventsRecovered: 0,
-      eventsRequeued: 0, orphanEventsRequeued: 0, orphanInboundRequeued: 0,
+      inboundReleased: 0,
+      inboundRequeued: 0,
+      eventsRecovered: 0,
+      eventsRequeued: 0,
+      orphanEventsRequeued: 0,
+      orphanInboundRequeued: 0,
     });
     expect(boss.sent).toHaveLength(0);
   });

@@ -24,7 +24,9 @@ declare module 'fastify' {
 }
 
 export function buildServer(deps: Deps): FastifyInstance {
-  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
+  // Log estruturado mínimo (R6): antes as falhas só existiam se alguém
+  // abrisse /admin/failures; agora erros do servidor ficam no log.
+  const app = Fastify({ logger: true, bodyLimit: 1024 * 1024 });
 
   app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body, done) => {
     req.rawBody = body as Buffer;

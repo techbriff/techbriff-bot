@@ -18,7 +18,9 @@ describe('loadConfig', () => {
   });
 
   it('rejects ENCRYPTION_KEY that is not 32 bytes', () => {
-    expect(() => loadConfig({ ...base, ENCRYPTION_KEY: Buffer.alloc(16).toString('base64') })).toThrow(/ENCRYPTION_KEY/);
+    expect(() => loadConfig({ ...base, ENCRYPTION_KEY: Buffer.alloc(16).toString('base64') })).toThrow(
+      /ENCRYPTION_KEY/,
+    );
   });
 
   it('defaults waGraphVersion to v25.0 and port to 3000', () => {

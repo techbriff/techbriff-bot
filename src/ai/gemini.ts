@@ -30,8 +30,8 @@ function retryAfterMs(e: unknown): number | null {
   if (!headers) return null;
   const raw =
     typeof headers.get === 'function'
-      ? headers.get('retry-after') ?? headers.get('Retry-After')
-      : headers['retry-after'] ?? headers['Retry-After'];
+      ? (headers.get('retry-after') ?? headers.get('Retry-After'))
+      : (headers['retry-after'] ?? headers['Retry-After']);
   if (raw == null || raw === '') return null;
   const secs = Number(raw);
   if (Number.isFinite(secs) && secs >= 0) return secs * 1000;
@@ -56,11 +56,18 @@ function limitToolResult(result: unknown): unknown {
 function sdkGenerate(apiKey: string): GenerateFn {
   const ai = new GoogleGenAI({ apiKey });
   return async (req, signal) => {
-    const r = await ai.models.generateContent({ ...req, contents: req.contents as any, config: { ...req.config, abortSignal: signal } });
+    const r = await ai.models.generateContent({
+      ...req,
+      contents: req.contents as any,
+      config: { ...req.config, abortSignal: signal },
+    });
     return {
       content: (r.candidates?.[0]?.content as GenContent) ?? { role: 'model', parts: [] },
       text: r.text ?? '',
-      functionCalls: (r.functionCalls ?? []).map((c) => ({ name: c.name ?? '', args: (c.args as Record<string, unknown>) ?? {} })),
+      functionCalls: (r.functionCalls ?? []).map((c) => ({
+        name: c.name ?? '',
+        args: (c.args as Record<string, unknown>) ?? {},
+      })),
       usage: { in: r.usageMetadata?.promptTokenCount ?? 0, out: r.usageMetadata?.candidatesTokenCount ?? 0 },
     };
   };
@@ -91,7 +98,10 @@ export function createGeminiClient(opts: {
     const ctrl = new AbortController();
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, rej) => {
-      timer = setTimeout(() => { ctrl.abort(); rej(Object.assign(new Error('timeout'), { status: 504 })); }, cap);
+      timer = setTimeout(() => {
+        ctrl.abort();
+        rej(Object.assign(new Error('timeout'), { status: 504 }));
+      }, cap);
     });
     try {
       return await Promise.race([generate(req, ctrl.signal), timeout]);
@@ -108,7 +118,11 @@ export function createGeminiClient(opts: {
       } catch (e) {
         if ((e as Error).message === 'deadline_excedido' || attempt >= MAX_RETRIES || !retryable(e)) throw e;
         // Respeita o Retry-After do 429 (R10); sem ele, backoff exponencial.
-        const wait = Math.min(retryAfterMs(e) ?? 500 * 2 ** attempt, MAX_RETRY_WAIT_MS, Math.max(0, deadline - Date.now()));
+        const wait = Math.min(
+          retryAfterMs(e) ?? 500 * 2 ** attempt,
+          MAX_RETRY_WAIT_MS,
+          Math.max(0, deadline - Date.now()),
+        );
         if (wait > 0) await sleep(wait);
       }
     }
@@ -116,12 +130,28 @@ export function createGeminiClient(opts: {
 
   return {
     model: opts.model,
-    async chat({ system, history, tools }: { system: string; history: ChatTurn[]; tools: ToolDef[] }): Promise<AiResult> {
+    async chat({
+      system,
+      history,
+      tools,
+    }: {
+      system: string;
+      history: ChatTurn[];
+      tools: ToolDef[];
+    }): Promise<AiResult> {
       const deadline = Date.now() + deadlineMs;
       const contents: GenContent[] = history.map((h) => ({ role: h.role, parts: [{ text: h.text }] }));
       const config: Record<string, any> = { systemInstruction: system };
       if (tools.length) {
-        config.tools = [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parametersJsonSchema: t.parameters })) }];
+        config.tools = [
+          {
+            functionDeclarations: tools.map((t) => ({
+              name: t.name,
+              description: t.description,
+              parametersJsonSchema: t.parameters,
+            })),
+          },
+        ];
       }
       const toolCalls: ToolCallRecord[] = [];
       let tokensIn = 0;
