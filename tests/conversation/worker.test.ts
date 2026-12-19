@@ -118,8 +118,11 @@ describe('handleInbound', () => {
 
   it('warns once per hour on the phone limit, then stays silent', async () => {
     const s = await setup({ history: 0 });
+    // Spam estritamente mais antigo que a mensagem do job: com o desempate
+    // por (created_at, id) da R7, um spam com o mesmo segundo empataria
+    // com ela e o job deferiria para um job que não existe neste teste.
     for (let i = 0; i < 25; i++) {
-      await insertMessage(db.pool, { tenantId: s.t.id, contactId: s.c.id, direction: 'in', kind: 'text', body: 'spam', status: 'received', createdAt: new Date(NOW.getTime() - i * 1000) });
+      await insertMessage(db.pool, { tenantId: s.t.id, contactId: s.c.id, direction: 'in', kind: 'text', body: 'spam', status: 'received', createdAt: new Date(NOW.getTime() - (i + 1) * 1000) });
     }
     const ch = fakeChannel();
     const a = fakeAi(async () => ok('x'));
@@ -136,6 +139,43 @@ describe('handleInbound', () => {
     const ch = fakeChannel();
     await handleInbound(makeDeps(db.pool, { channel: ch, ai: fakeAi(async () => ok('oi')).ai, now: () => NOW }), s.job);
     expect(ch.calls[0].to).toBe('+554188887777');
+  });
+
+  it('coalesces a burst within the same second (same created_at)', async () => {
+    const t = await makeTenant(db.pool);
+    const phone = '+55119' + String(20000000 + ++seq);
+    const c = await upsertContact(db.pool, t.id, phone);
+    const id1 = '10000000-0000-0000-0000-000000000001';
+    const id2 = '10000000-0000-0000-0000-000000000002';
+    for (const [id, body] of [[id1, 'primeira'], [id2, 'segunda']] as const) {
+      await db.pool.query(
+        `INSERT INTO messages (id, tenant_id, contact_id, direction, kind, body, type, wamid, status, created_at)
+         VALUES ($1,$2,$3,'in','text',$4,'text',$5,'received',$6)`,
+        [id, t.id, c.id, body, 'wamid.same' + id.slice(-1), NOW],
+      );
+    }
+    const ch = fakeChannel();
+    const a = fakeAi(async () => ok('resposta única'));
+    const deps = makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW });
+    await handleInbound(deps, { tenantId: t.id, contactId: c.id, messageId: id1 });
+    expect(a.inputs).toHaveLength(0);
+    await handleInbound(deps, { tenantId: t.id, contactId: c.id, messageId: id2 });
+    expect(a.inputs).toHaveLength(1);
+    expect(a.inputs[0].history.at(-1)).toEqual({ role: 'user', text: 'primeira\nsegunda' });
+    expect(ch.calls).toHaveLength(1);
+  });
+
+  it('excludes failed replies from the AI history', async () => {
+    const s = await setup({ history: 2 });
+    await insertMessage(db.pool, {
+      tenantId: s.t.id, contactId: s.c.id, direction: 'out', kind: 'text', body: 'resposta perdida',
+      status: 'failed', createdAt: new Date(NOW.getTime() - 30 * 60_000),
+    });
+    const ch = fakeChannel();
+    const a = fakeAi(async () => ok('oi'));
+    await handleInbound(makeDeps(db.pool, { channel: ch, ai: a.ai, now: () => NOW }), s.job);
+    const hist = a.inputs[0].history;
+    expect(hist.map((h: any) => h.text).join('\n')).not.toContain('resposta perdida');
   });
 
   it('leaves a burst to the newest message job, which answers once with the full context', async () => {

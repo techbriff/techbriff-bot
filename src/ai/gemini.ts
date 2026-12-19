@@ -13,6 +13,45 @@ export type GenerateFn = (req: GenRequest, signal: AbortSignal) => Promise<GenRe
 
 const MAX_TOOL_ROUNDS = 3;
 const MAX_RETRIES = 2;
+// Teto de resultado de ferramenta (R10): listas grandes viram contexto (e
+// custo de tokens) à toa — os últimos itens são os relevantes — e ficam
+// gravadas integrais em ai_logs.tool_calls.
+const MAX_TOOL_ITEMS = 20;
+const MAX_TOOL_RESULT_CHARS = 8000;
+// Deadline global por resposta (R9): sem ele, 3 rodadas × 3 tentativas × 10 s
+// travam a fila do contato por mais de 90 s.
+const DEFAULT_DEADLINE_MS = 60_000;
+// Nenhuma espera de retry passa disso; o deadline corta o resto.
+const MAX_RETRY_WAIT_MS = 60_000;
+
+/** Lê o Retry-After do erro (segundos ou data HTTP), nas formas que o SDK expõe. */
+function retryAfterMs(e: unknown): number | null {
+  const headers: any = (e as any)?.response?.headers ?? (e as any)?.headers;
+  if (!headers) return null;
+  const raw =
+    typeof headers.get === 'function'
+      ? headers.get('retry-after') ?? headers.get('Retry-After')
+      : headers['retry-after'] ?? headers['Retry-After'];
+  if (raw == null || raw === '') return null;
+  const secs = Number(raw);
+  if (Number.isFinite(secs) && secs >= 0) return secs * 1000;
+  const date = Date.parse(String(raw));
+  if (Number.isFinite(date)) return Math.max(0, date - Date.now());
+  return null;
+}
+
+/** Corta o resultado de ferramenta antes de devolver ao Gemini (R10). */
+function limitToolResult(result: unknown): unknown {
+  let value = result;
+  if (Array.isArray(value) && value.length > MAX_TOOL_ITEMS) {
+    value = value.slice(-MAX_TOOL_ITEMS);
+  }
+  const json = JSON.stringify(value);
+  if (json && json.length > MAX_TOOL_RESULT_CHARS) {
+    return json.slice(0, MAX_TOOL_RESULT_CHARS) + '… [truncado]';
+  }
+  return value;
+}
 
 function sdkGenerate(apiKey: string): GenerateFn {
   const ai = new GoogleGenAI({ apiKey });
@@ -39,16 +78,20 @@ export function createGeminiClient(opts: {
   generate?: GenerateFn;
   sleep?: (ms: number) => Promise<void>;
   timeoutMs?: number;
+  deadlineMs?: number;
 }): AiClient {
   const generate = opts.generate ?? sdkGenerate(opts.apiKey);
   const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const timeoutMs = opts.timeoutMs ?? 10_000;
+  const deadlineMs = opts.deadlineMs ?? DEFAULT_DEADLINE_MS;
 
-  async function callOnce(req: GenRequest): Promise<GenResponse> {
+  async function callOnce(req: GenRequest, deadline: number): Promise<GenResponse> {
+    // O timeout de uma chamada nunca passa do deadline global (R9).
+    const cap = Math.min(timeoutMs, Math.max(0, deadline - Date.now()));
     const ctrl = new AbortController();
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, rej) => {
-      timer = setTimeout(() => { ctrl.abort(); rej(Object.assign(new Error('timeout'), { status: 504 })); }, timeoutMs);
+      timer = setTimeout(() => { ctrl.abort(); rej(Object.assign(new Error('timeout'), { status: 504 })); }, cap);
     });
     try {
       return await Promise.race([generate(req, ctrl.signal), timeout]);
@@ -57,13 +100,16 @@ export function createGeminiClient(opts: {
     }
   }
 
-  async function callWithRetry(req: GenRequest): Promise<GenResponse> {
+  async function callWithRetry(req: GenRequest, deadline: number): Promise<GenResponse> {
     for (let attempt = 0; ; attempt++) {
+      if (Date.now() >= deadline) throw new Error('deadline_excedido');
       try {
-        return await callOnce(req);
+        return await callOnce(req, deadline);
       } catch (e) {
-        if (attempt >= MAX_RETRIES || !retryable(e)) throw e;
-        await sleep(500 * 2 ** attempt);
+        if ((e as Error).message === 'deadline_excedido' || attempt >= MAX_RETRIES || !retryable(e)) throw e;
+        // Respeita o Retry-After do 429 (R10); sem ele, backoff exponencial.
+        const wait = Math.min(retryAfterMs(e) ?? 500 * 2 ** attempt, MAX_RETRY_WAIT_MS, Math.max(0, deadline - Date.now()));
+        if (wait > 0) await sleep(wait);
       }
     }
   }
@@ -71,6 +117,7 @@ export function createGeminiClient(opts: {
   return {
     model: opts.model,
     async chat({ system, history, tools }: { system: string; history: ChatTurn[]; tools: ToolDef[] }): Promise<AiResult> {
+      const deadline = Date.now() + deadlineMs;
       const contents: GenContent[] = history.map((h) => ({ role: h.role, parts: [{ text: h.text }] }));
       const config: Record<string, any> = { systemInstruction: system };
       if (tools.length) {
@@ -83,9 +130,10 @@ export function createGeminiClient(opts: {
       for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         let res: GenResponse;
         try {
-          res = await callWithRetry({ model: opts.model, contents, config });
+          res = await callWithRetry({ model: opts.model, contents, config }, deadline);
         } catch (e) {
-          return { ok: false, error: `gemini: ${(e as Error).message}`, toolCalls };
+          const msg = (e as Error).message;
+          return { ok: false, error: msg === 'deadline_excedido' ? 'deadline_excedido' : `gemini: ${msg}`, toolCalls };
         }
         tokensIn += res.usage.in;
         tokensOut += res.usage.out;
@@ -104,7 +152,7 @@ export function createGeminiClient(opts: {
           if (!tool) result = { erro: 'ferramenta_desconhecida' };
           else {
             try {
-              result = await tool.run(call.args ?? {});
+              result = limitToolResult(await tool.run(call.args ?? {}));
             } catch {
               result = { erro: 'indisponivel' };
             }

@@ -96,6 +96,61 @@ describe('gemini client', () => {
     expect(r.toolCalls[0].result).toEqual({ erro: 'ferramenta_desconhecida' });
   });
 
+  it('respects Retry-After on 429 instead of the fixed backoff', async () => {
+    sleeps.length = 0;
+    const err = Object.assign(new Error('http 429'), { status: 429, response: { headers: { 'retry-after': '2' } } });
+    const g = scripted([err, textResp('oi')]);
+    const r = await createGeminiClient({ apiKey: 'k', model: 'm', generate: g.fn, sleep }).chat(input([]));
+    expect(r).toMatchObject({ ok: true, text: 'oi' });
+    expect(sleeps).toEqual([2000]);
+  });
+
+  it('reads Retry-After from a Headers-like object', async () => {
+    sleeps.length = 0;
+    const headers = { get: (n: string) => (n.toLowerCase() === 'retry-after' ? '3' : null) };
+    const err = Object.assign(new Error('http 429'), { status: 429, headers });
+    const g = scripted([err, textResp('oi')]);
+    const r = await createGeminiClient({ apiKey: 'k', model: 'm', generate: g.fn, sleep }).chat(input([]));
+    expect(r).toMatchObject({ ok: true, text: 'oi' });
+    expect(sleeps).toEqual([3000]);
+  });
+
+  it('fails with deadline_excedido when calls keep hanging past the deadline', async () => {
+    const g = scripted(['hang', 'hang', textResp('oi')]);
+    const r = await createGeminiClient({ apiKey: 'k', model: 'm', generate: g.fn, sleep, timeoutMs: 10_000, deadlineMs: 50 }).chat(input([]));
+    expect(r).toMatchObject({ ok: false, error: 'deadline_excedido' });
+  });
+
+  it('fails with deadline_excedido when tool rounds run past the deadline', async () => {
+    const g = scripted([callResp('consultarPedidos', {}), callResp('consultarPedidos', {}), textResp('oi')]);
+    const ai = createGeminiClient({ apiKey: 'k', model: 'm', generate: g.fn, sleep, deadlineMs: 50 });
+    const r = await ai.chat(input([tool(async () => { await new Promise((res) => setTimeout(res, 100)); return 1; })]));
+    expect(r).toMatchObject({ ok: false, error: 'deadline_excedido' });
+  });
+
+  it('keeps only the last 20 items of a long tool result', async () => {
+    const big = Array.from({ length: 30 }, (_, i) => ({ pedido: i }));
+    const g = scripted([callResp('consultarPedidos', {}), textResp('ok')]);
+    const ai = createGeminiClient({ apiKey: 'k', model: 'm', generate: g.fn, sleep });
+    const r = await ai.chat(input([tool(async () => big)]));
+    expect(r.ok).toBe(true);
+    const result = r.toolCalls[0].result as { pedido: number }[];
+    expect(result).toHaveLength(20);
+    expect(result[0].pedido).toBe(10);
+    expect(result[19].pedido).toBe(29);
+  });
+
+  it('truncates a tool result that exceeds the char cap', async () => {
+    const g = scripted([callResp('consultarPedidos', {}), textResp('ok')]);
+    const ai = createGeminiClient({ apiKey: 'k', model: 'm', generate: g.fn, sleep });
+    const r = await ai.chat(input([tool(async () => ({ texto: 'x'.repeat(20000) }))]));
+    expect(r.ok).toBe(true);
+    const result = r.toolCalls[0].result as string;
+    expect(typeof result).toBe('string');
+    expect(result.length).toBeLessThanOrEqual(8000 + '… [truncado]'.length);
+    expect(result).toContain('[truncado]');
+  });
+
   it('fails on an empty final answer', async () => {
     const g = scripted([textResp('   ')]);
     const r = await createGeminiClient({ apiKey: 'k', model: 'm', generate: g.fn, sleep }).chat(input([]));

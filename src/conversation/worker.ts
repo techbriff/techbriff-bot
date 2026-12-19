@@ -108,9 +108,11 @@ export async function handleInbound(deps: Deps, job: { tenantId: string; contact
   if (isHuman(contact, now)) return;
 
   // Rajada: se já chegou mensagem mais nova, o job dela responde tudo de uma vez.
+  // "Mais nova" usa (created_at, id): o timestamp da Meta tem precisão de
+  // segundos, então duas mensagens no mesmo segundo desempatam pelo id (R7).
   const newer = await deps.pool.query(
-    "SELECT 1 FROM messages WHERE contact_id=$1 AND direction='in' AND created_at > $2 LIMIT 1",
-    [contact.id, msg.createdAt],
+    "SELECT 1 FROM messages WHERE contact_id=$1 AND direction='in' AND (created_at > $2 OR (created_at = $2 AND id > $3)) LIMIT 1",
+    [contact.id, msg.createdAt, msg.id],
   );
   if (newer.rowCount) return;
 
