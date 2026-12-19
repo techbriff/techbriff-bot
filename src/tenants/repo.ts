@@ -42,8 +42,20 @@ export async function createTenant(pool: pg.Pool, key: Buffer, t: Omit<Tenant, '
     `INSERT INTO tenants (name, app_type, wa_phone_number_id, wa_waba_id, wa_access_token, app_api_url,
        app_api_key, app_webhook_secret, faq, handoff_phone, ai_daily_limit, active)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-    [t.name, t.appType, t.waPhoneNumberId, t.waWabaId, encrypt(t.waAccessToken, key), t.appApiUrl,
-      encrypt(t.appApiKey, key), encrypt(t.appWebhookSecret, key), t.faq, t.handoffPhone, t.aiDailyLimit, t.active],
+    [
+      t.name,
+      t.appType,
+      t.waPhoneNumberId,
+      t.waWabaId,
+      encrypt(t.waAccessToken, key),
+      t.appApiUrl,
+      encrypt(t.appApiKey, key),
+      encrypt(t.appWebhookSecret, key),
+      t.faq,
+      t.handoffPhone,
+      t.aiDailyLimit,
+      t.active,
+    ],
   );
   return map(r.rows[0], key);
 }
@@ -53,16 +65,28 @@ export async function getTenant(pool: pg.Pool, key: Buffer, id: string): Promise
   return r.rows[0] ? map(r.rows[0], key) : null;
 }
 
-export async function getTenantByPhoneNumberId(pool: pg.Pool, key: Buffer, phoneNumberId: string): Promise<Tenant | null> {
+export async function getTenantByPhoneNumberId(
+  pool: pg.Pool,
+  key: Buffer,
+  phoneNumberId: string,
+): Promise<Tenant | null> {
   const r = await pool.query('SELECT * FROM tenants WHERE wa_phone_number_id = $1', [phoneNumberId]);
   return r.rows[0] ? map(r.rows[0], key) : null;
 }
 
 const COLUMNS: Record<keyof Omit<Tenant, 'id'>, string> = {
-  name: 'name', appType: 'app_type', waPhoneNumberId: 'wa_phone_number_id', waWabaId: 'wa_waba_id',
-  waAccessToken: 'wa_access_token', appApiUrl: 'app_api_url', appApiKey: 'app_api_key',
-  appWebhookSecret: 'app_webhook_secret', faq: 'faq', handoffPhone: 'handoff_phone',
-  aiDailyLimit: 'ai_daily_limit', active: 'active',
+  name: 'name',
+  appType: 'app_type',
+  waPhoneNumberId: 'wa_phone_number_id',
+  waWabaId: 'wa_waba_id',
+  waAccessToken: 'wa_access_token',
+  appApiUrl: 'app_api_url',
+  appApiKey: 'app_api_key',
+  appWebhookSecret: 'app_webhook_secret',
+  faq: 'faq',
+  handoffPhone: 'handoff_phone',
+  aiDailyLimit: 'ai_daily_limit',
+  active: 'active',
 };
 const SECRET = new Set(['waAccessToken', 'appApiKey', 'appWebhookSecret']);
 
@@ -80,7 +104,10 @@ export async function updateTenant(
     sets.push(`${COLUMNS[k as keyof typeof COLUMNS]} = $${values.length}`);
   }
   if (!sets.length) return getTenant(pool, key, id);
-  const r = await pool.query(`UPDATE tenants SET ${sets.join(', ')}, updated_at = now() WHERE id::text = $1 RETURNING *`, values);
+  const r = await pool.query(
+    `UPDATE tenants SET ${sets.join(', ')}, updated_at = now() WHERE id::text = $1 RETURNING *`,
+    values,
+  );
   return r.rows[0] ? map(r.rows[0], key) : null;
 }
 

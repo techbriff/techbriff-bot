@@ -5,7 +5,13 @@ export async function getTemplate(pool: pg.Pool, tenantId: string, eventType: st
   const r = await pool.query('SELECT * FROM templates WHERE tenant_id=$1 AND event_type=$2', [tenantId, eventType]);
   const x = r.rows[0];
   return x
-    ? { eventType: x.event_type, waTemplateName: x.wa_template_name, language: x.language, variables: x.variables, fallbackText: x.fallback_text }
+    ? {
+        eventType: x.event_type,
+        waTemplateName: x.wa_template_name,
+        language: x.language,
+        variables: x.variables,
+        fallbackText: x.fallback_text,
+      }
     : null;
 }
 

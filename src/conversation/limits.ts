@@ -25,13 +25,3 @@ export async function consumeAiQuota(pool: pg.Pool, tenant: Tenant, now: Date): 
   );
   return !!u.rowCount;
 }
-
-export async function checkLimits(
-  pool: pg.Pool,
-  tenant: Tenant,
-  contact: Contact,
-  now: Date,
-): Promise<'ok' | 'tenant_limit' | 'phone_limit'> {
-  if (await isPhoneLimited(pool, contact, now)) return 'phone_limit';
-  return (await consumeAiQuota(pool, tenant, now)) ? 'ok' : 'tenant_limit';
-}

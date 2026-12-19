@@ -16,19 +16,44 @@ export function buildTools(
 
   if (tenant.appType === 'nham') {
     tools.push(
-      { name: 'consultarPedidos', description: 'Lista os pedidos recentes deste cliente e o status de cada um.', parameters: NO_ARGS, run: byPhone('/bot/orders') },
-      { name: 'consultarInfoRestaurante', description: 'Horário de funcionamento, cardápio resumido e taxa de entrega do restaurante.', parameters: NO_ARGS, run: () => appGet(tenant, '/bot/info', {}, fetchFn) },
+      {
+        name: 'consultarPedidos',
+        description: 'Lista os pedidos recentes deste cliente e o status de cada um.',
+        parameters: NO_ARGS,
+        run: byPhone('/bot/orders'),
+      },
+      {
+        name: 'consultarInfoRestaurante',
+        description: 'Horário de funcionamento, cardápio resumido e taxa de entrega do restaurante.',
+        parameters: NO_ARGS,
+        run: () => appGet(tenant, '/bot/info', {}, fetchFn),
+      },
     );
   } else if (tenant.appType === 'habitae') {
-    tools.push({ name: 'consultarEntregas', description: 'Lista as entregas deste cliente com data, janela de horário e status.', parameters: NO_ARGS, run: byPhone('/bot/deliveries') });
+    tools.push({
+      name: 'consultarEntregas',
+      description: 'Lista as entregas deste cliente com data, janela de horário e status.',
+      parameters: NO_ARGS,
+      run: byPhone('/bot/deliveries'),
+    });
   } else if (tenant.appType === 'vision') {
-    tools.push({ name: 'consultarAlertas', description: 'Lista os alertas recentes e o status das câmeras deste cliente.', parameters: NO_ARGS, run: byPhone('/bot/alerts') });
+    tools.push({
+      name: 'consultarAlertas',
+      description: 'Lista os alertas recentes e o status das câmeras deste cliente.',
+      parameters: NO_ARGS,
+      run: byPhone('/bot/alerts'),
+    });
   }
 
   tools.push({
     name: 'transferirParaHumano',
-    description: 'Passa a conversa para um atendente humano. Use quando o cliente pedir, quando estiver irritado, ou quando você não puder resolver.',
-    parameters: { type: 'object', properties: { motivo: { type: 'string', description: 'Resumo curto do que o cliente precisa.' } }, required: ['motivo'] },
+    description:
+      'Passa a conversa para um atendente humano. Use quando o cliente pedir, quando estiver irritado, ou quando você não puder resolver.',
+    parameters: {
+      type: 'object',
+      properties: { motivo: { type: 'string', description: 'Resumo curto do que o cliente precisa.' } },
+      required: ['motivo'],
+    },
     run: async (args) => {
       onHandoff(String(args.motivo ?? 'sem motivo informado').slice(0, 300));
       return { ok: true, instrucao: 'Avise o cliente que um atendente vai responder por aqui em breve.' };

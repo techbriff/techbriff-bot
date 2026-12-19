@@ -26,12 +26,18 @@ export function ingestRoutes(app: FastifyInstance, deps: Deps) {
     const tenant = UUID.test(tenantId) ? await getTenant(deps.pool, deps.config.encryptionKey, tenantId) : null;
     if (!tenant || !tenant.active) return reply.code(401).send({ error: 'tenant_invalido' });
     const sig = req.headers['x-techbriff-signature'];
-    if (!req.rawBody || !verifySha256(req.rawBody, tenant.appWebhookSecret, typeof sig === 'string' ? sig : undefined)) {
+    if (
+      !req.rawBody ||
+      !verifySha256(req.rawBody, tenant.appWebhookSecret, typeof sig === 'string' ? sig : undefined)
+    ) {
       return reply.code(401).send({ error: 'assinatura_invalida' });
     }
 
     const parsed = body.safeParse(req.body);
-    if (!parsed.success) return reply.code(422).send({ error: 'payload_invalido', issues: parsed.error.issues.map((i) => i.path.join('.')) });
+    if (!parsed.success)
+      return reply
+        .code(422)
+        .send({ error: 'payload_invalido', issues: parsed.error.issues.map((i) => i.path.join('.')) });
     const ev = parsed.data;
     if (!EVENT_TYPES[tenant.appType].includes(ev.type)) return reply.code(422).send({ error: 'tipo_desconhecido' });
     const phone = normalizePhone(ev.phone);

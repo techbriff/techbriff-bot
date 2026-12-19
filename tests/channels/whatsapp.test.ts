@@ -24,7 +24,10 @@ describe('whatsapp channel', () => {
     expect(f.calls[0].url).toBe('https://graph.facebook.com/v23.0/PNID/messages');
     expect((f.calls[0].init.headers as Record<string, string>).Authorization).toBe('Bearer TOK');
     expect(JSON.parse(f.calls[0].init.body as string)).toEqual({
-      messaging_product: 'whatsapp', to: '5511999999999', type: 'text', text: { body: 'olá' },
+      messaging_product: 'whatsapp',
+      to: '5511999999999',
+      type: 'text',
+      text: { body: 'olá' },
     });
   });
 
@@ -37,43 +40,98 @@ describe('whatsapp channel', () => {
     expect(body.template).toEqual({
       name: 'pedido_saiu',
       language: { code: 'pt_BR' },
-      components: [{ type: 'body', parameters: [{ type: 'text', text: '123' }, { type: 'text', text: '20 min' }] }],
+      components: [
+        {
+          type: 'body',
+          parameters: [
+            { type: 'text', text: '123' },
+            { type: 'text', text: '20 min' },
+          ],
+        },
+      ],
     });
   });
 
   it('classifies temporary errors', async () => {
-    const ch = createWhatsAppChannel({ graphVersion: 'v23.0', fetch: fakeFetch(500, { error: { code: 1, message: 'x' } }).fn });
+    const ch = createWhatsAppChannel({
+      graphVersion: 'v23.0',
+      fetch: fakeFetch(500, { error: { code: 1, message: 'x' } }).fn,
+    });
     const r = await ch.sendText(creds, '+5511999999999', 'a');
     expect(r).toMatchObject({ ok: false, permanent: false });
-    const net = createWhatsAppChannel({ graphVersion: 'v23.0', fetch: (async () => { throw new Error('ECONNRESET'); }) as any });
+    const net = createWhatsAppChannel({
+      graphVersion: 'v23.0',
+      fetch: (async () => {
+        throw new Error('ECONNRESET');
+      }) as any,
+    });
     expect(await net.sendText(creds, '+5511999999999', 'a')).toMatchObject({ ok: false, permanent: false });
   });
 
   it.each([190, 131026, 132001])('classifies code %i as permanent', async (code) => {
-    const ch = createWhatsAppChannel({ graphVersion: 'v23.0', fetch: fakeFetch(400, { error: { code, message: 'boom' } }).fn });
+    const ch = createWhatsAppChannel({
+      graphVersion: 'v23.0',
+      fetch: fakeFetch(400, { error: { code, message: 'boom' } }).fn,
+    });
     const r = await ch.sendText(creds, '+5511999999999', 'a');
     expect(r).toMatchObject({ ok: false, permanent: true });
     if (!r.ok) expect(r.error).toContain(String(code));
   });
 
   it.each([132000, 132005, 132012, 131008, 131047])('treats 4xx code %i as permanent', async (code) => {
-    const ch = createWhatsAppChannel({ graphVersion: 'v23.0', fetch: fakeFetch(400, { error: { code, message: 'x' } }).fn });
+    const ch = createWhatsAppChannel({
+      graphVersion: 'v23.0',
+      fetch: fakeFetch(400, { error: { code, message: 'x' } }).fn,
+    });
     expect(await ch.sendText(creds, '+5511999999999', 'a')).toMatchObject({ ok: false, permanent: true });
   });
 
   it.each([4, 80007, 130429, 131056])('treats throttling code %i as temporary', async (code) => {
-    const ch = createWhatsAppChannel({ graphVersion: 'v23.0', fetch: fakeFetch(400, { error: { code, message: 'x' } }).fn });
+    const ch = createWhatsAppChannel({
+      graphVersion: 'v23.0',
+      fetch: fakeFetch(400, { error: { code, message: 'x' } }).fn,
+    });
     expect(await ch.sendText(creds, '+5511999999999', 'a')).toMatchObject({ ok: false, permanent: false });
   });
 
   it('parseWebhook returns every message and status', () => {
     const items = parseWebhook(batch);
     expect(items).toHaveLength(3);
-    expect(items[0]).toMatchObject({ kind: 'message', phoneNumberId: 'PNID', from: '+5511999999999', wamid: 'wamid.IN1', name: 'Ana', text: 'cadê meu pedido?', type: 'text' });
+    expect(items[0]).toMatchObject({
+      kind: 'message',
+      phoneNumberId: 'PNID',
+      from: '+5511999999999',
+      wamid: 'wamid.IN1',
+      name: 'Ana',
+      text: 'cadê meu pedido?',
+      type: 'text',
+    });
     expect(items[1]).toMatchObject({ kind: 'message', text: null, type: 'audio' });
     expect(items[2]).toMatchObject({ kind: 'status', wamid: 'wamid.OUT1', status: 'delivered', error: null });
     expect(parseWebhook({})).toEqual([]);
     expect(parseWebhook(null)).toEqual([]);
+  });
+
+  it('falls back to now when the message has no timestamp', () => {
+    const body = {
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                metadata: { phone_number_id: 'P' },
+                messages: [{ from: '5511999999999', id: 'no-ts', type: 'text', text: { body: 'oi' } }],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const items = parseWebhook(body);
+    expect(items).toHaveLength(1);
+    const ts = (items[0] as any).timestamp;
+    expect(ts instanceof Date).toBe(true);
+    expect(Number.isNaN(ts.getTime())).toBe(false);
   });
 
   it('verifyMetaSignature checks the raw body', () => {
@@ -83,16 +141,49 @@ describe('whatsapp channel', () => {
   });
 
   it('maps button and interactive replies to text and drops reactions and system messages', () => {
-    const body = { entry: [{ changes: [{ value: { metadata: { phone_number_id: 'P' }, messages: [
-      { from: '5511999999999', id: 'b1', timestamp: '1', type: 'button', button: { text: 'Confirmar', payload: 'x' } },
-      { from: '5511999999999', id: 'i1', timestamp: '1', type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'y', title: 'Sim' } } },
-      { from: '5511999999999', id: 'i2', timestamp: '1', type: 'interactive', interactive: { type: 'list_reply', list_reply: { id: 'z', title: 'Pedido 7' } } },
-      { from: '5511999999999', id: 'r1', timestamp: '1', type: 'reaction', reaction: { emoji: '👍' } },
-      { from: '5511999999999', id: 's1', timestamp: '1', type: 'system', system: {} },
-      { from: '5511999999999', id: 'u1', timestamp: '1', type: 'unsupported' },
-    ] } }] }] };
+    const body = {
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                metadata: { phone_number_id: 'P' },
+                messages: [
+                  {
+                    from: '5511999999999',
+                    id: 'b1',
+                    timestamp: '1',
+                    type: 'button',
+                    button: { text: 'Confirmar', payload: 'x' },
+                  },
+                  {
+                    from: '5511999999999',
+                    id: 'i1',
+                    timestamp: '1',
+                    type: 'interactive',
+                    interactive: { type: 'button_reply', button_reply: { id: 'y', title: 'Sim' } },
+                  },
+                  {
+                    from: '5511999999999',
+                    id: 'i2',
+                    timestamp: '1',
+                    type: 'interactive',
+                    interactive: { type: 'list_reply', list_reply: { id: 'z', title: 'Pedido 7' } },
+                  },
+                  { from: '5511999999999', id: 'r1', timestamp: '1', type: 'reaction', reaction: { emoji: '👍' } },
+                  { from: '5511999999999', id: 's1', timestamp: '1', type: 'system', system: {} },
+                  { from: '5511999999999', id: 'u1', timestamp: '1', type: 'unsupported' },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
     expect(parseWebhook(body).map((m: any) => [m.wamid, m.type, m.text])).toEqual([
-      ['b1', 'text', 'Confirmar'], ['i1', 'text', 'Sim'], ['i2', 'text', 'Pedido 7'],
+      ['b1', 'text', 'Confirmar'],
+      ['i1', 'text', 'Sim'],
+      ['i2', 'text', 'Pedido 7'],
     ]);
   });
 });

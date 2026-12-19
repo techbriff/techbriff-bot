@@ -4,9 +4,15 @@ import { makeTenant } from '../helpers/fixtures.js';
 import { runRetention } from '../../src/admin/retention.js';
 
 let db: Awaited<ReturnType<typeof startTestDb>>;
-beforeAll(async () => { db = await startTestDb(); });
-afterAll(async () => { await db.stop(); });
-beforeEach(async () => { await truncateAll(db.pool); });
+beforeAll(async () => {
+  db = await startTestDb();
+});
+afterAll(async () => {
+  await db.stop();
+});
+beforeEach(async () => {
+  await truncateAll(db.pool);
+});
 
 describe('runRetention', () => {
   it('deletes only terminal event states and never deletes stuck received/sending events', async () => {

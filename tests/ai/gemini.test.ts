@@ -3,11 +3,16 @@ import { createGeminiClient, type GenerateFn, type GenResponse } from '../../src
 import type { ToolDef } from '../../src/ai/types.js';
 
 const textResp = (text: string): GenResponse => ({
-  content: { role: 'model', parts: [{ text }] }, text, functionCalls: [], usage: { in: 10, out: 5 },
+  content: { role: 'model', parts: [{ text }] },
+  text,
+  functionCalls: [],
+  usage: { in: 10, out: 5 },
 });
-const callResp = (name: string, args: object): GenResponse => ({
+const callResp = (name: string, args: Record<string, unknown>): GenResponse => ({
   content: { role: 'model', parts: [{ functionCall: { name, args }, thoughtSignature: 'sig' }] },
-  text: '', functionCalls: [{ name, args }], usage: { in: 3, out: 1 },
+  text: '',
+  functionCalls: [{ name, args }],
+  usage: { in: 3, out: 1 },
 });
 const http = (status: number) => Object.assign(new Error('http ' + status), { status });
 
@@ -23,10 +28,21 @@ function scripted(steps: (GenResponse | Error | 'hang')[]) {
   return { fn, calls };
 }
 
-const tool = (run: ToolDef['run']): ToolDef => ({ name: 'consultarPedidos', description: 'd', parameters: { type: 'object', properties: {} }, run });
-const input = (tools: ToolDef[]) => ({ system: 'sys', history: [{ role: 'user' as const, text: 'cadê meu pedido?' }], tools });
+const tool = (run: ToolDef['run']): ToolDef => ({
+  name: 'consultarPedidos',
+  description: 'd',
+  parameters: { type: 'object', properties: {} },
+  run,
+});
+const input = (tools: ToolDef[]) => ({
+  system: 'sys',
+  history: [{ role: 'user' as const, text: 'cadê meu pedido?' }],
+  tools,
+});
 const sleeps: number[] = [];
-const sleep = async (ms: number) => { sleeps.push(ms); };
+const sleep = async (ms: number) => {
+  sleeps.push(ms);
+};
 
 describe('gemini client', () => {
   it('runs a tool and returns the final text', async () => {
@@ -38,7 +54,10 @@ describe('gemini client', () => {
     const second = g.calls[1];
     expect(second.contents.at(-2)).toEqual(callResp('consultarPedidos', {}).content);
     expect(second.contents.at(-1)).toEqual({
-      role: 'user', parts: [{ functionResponse: { name: 'consultarPedidos', response: { result: { pedidos: [{ status: 'saiu' }] } } } }],
+      role: 'user',
+      parts: [
+        { functionResponse: { name: 'consultarPedidos', response: { result: { pedidos: [{ status: 'saiu' }] } } } },
+      ],
     });
     expect(g.calls[0].config.systemInstruction).toBe('sys');
     expect(g.calls[0].config.tools[0].functionDeclarations[0].name).toBe('consultarPedidos');
@@ -77,14 +96,22 @@ describe('gemini client', () => {
 
   it('treats a slow call as a retryable failure', async () => {
     const g = scripted(['hang', textResp('ok')]);
-    const r = await createGeminiClient({ apiKey: 'k', model: 'm', generate: g.fn, sleep, timeoutMs: 30 }).chat(input([]));
+    const r = await createGeminiClient({ apiKey: 'k', model: 'm', generate: g.fn, sleep, timeoutMs: 30 }).chat(
+      input([]),
+    );
     expect(r).toMatchObject({ ok: true, text: 'ok' });
   });
 
   it('turns a throwing tool into {erro: indisponivel}', async () => {
     const g = scripted([callResp('consultarPedidos', {}), textResp('Não consegui consultar agora.')]);
     const ai = createGeminiClient({ apiKey: 'k', model: 'm', generate: g.fn, sleep });
-    const r = await ai.chat(input([tool(async () => { throw new Error('boom'); })]));
+    const r = await ai.chat(
+      input([
+        tool(async () => {
+          throw new Error('boom');
+        }),
+      ]),
+    );
     expect(r.ok).toBe(true);
     expect(r.toolCalls[0].result).toEqual({ erro: 'indisponivel' });
   });
@@ -117,14 +144,28 @@ describe('gemini client', () => {
 
   it('fails with deadline_excedido when calls keep hanging past the deadline', async () => {
     const g = scripted(['hang', 'hang', textResp('oi')]);
-    const r = await createGeminiClient({ apiKey: 'k', model: 'm', generate: g.fn, sleep, timeoutMs: 10_000, deadlineMs: 50 }).chat(input([]));
+    const r = await createGeminiClient({
+      apiKey: 'k',
+      model: 'm',
+      generate: g.fn,
+      sleep,
+      timeoutMs: 10_000,
+      deadlineMs: 50,
+    }).chat(input([]));
     expect(r).toMatchObject({ ok: false, error: 'deadline_excedido' });
   });
 
   it('fails with deadline_excedido when tool rounds run past the deadline', async () => {
     const g = scripted([callResp('consultarPedidos', {}), callResp('consultarPedidos', {}), textResp('oi')]);
     const ai = createGeminiClient({ apiKey: 'k', model: 'm', generate: g.fn, sleep, deadlineMs: 50 });
-    const r = await ai.chat(input([tool(async () => { await new Promise((res) => setTimeout(res, 100)); return 1; })]));
+    const r = await ai.chat(
+      input([
+        tool(async () => {
+          await new Promise((res) => setTimeout(res, 100));
+          return 1;
+        }),
+      ]),
+    );
     expect(r).toMatchObject({ ok: false, error: 'deadline_excedido' });
   });
 

@@ -4,13 +4,25 @@ import { makeTenant } from '../helpers/fixtures.js';
 import { upsertContact, markInbound, setHuman, isWindowOpen, isHuman, type Contact } from '../../src/contacts/repo.js';
 
 let db: Awaited<ReturnType<typeof startTestDb>>;
-beforeAll(async () => { db = await startTestDb(); });
-afterAll(async () => { await db.stop(); });
+beforeAll(async () => {
+  db = await startTestDb();
+});
+afterAll(async () => {
+  await db.stop();
+});
 
 const H = 3600_000;
 const now = new Date('2026-11-09T12:00:00Z');
 const c = (o: Partial<Contact>): Contact => ({
-  id: 'x', tenantId: 't', phone: '+55', name: null, optedInAt: null, lastInboundAt: null, mode: 'bot', humanUntil: null, ...o,
+  id: 'x',
+  tenantId: 't',
+  phone: '+55',
+  name: null,
+  optedInAt: null,
+  lastInboundAt: null,
+  mode: 'bot',
+  humanUntil: null,
+  ...o,
 });
 
 describe('contacts repo', () => {

@@ -6,18 +6,35 @@ import { buildServer } from '../../src/server.js';
 import { signSha256 } from '../../src/lib/hmac.js';
 
 let db: Awaited<ReturnType<typeof startTestDb>>;
-beforeAll(async () => { db = await startTestDb(); });
-afterAll(async () => { await db.stop(); });
+beforeAll(async () => {
+  db = await startTestDb();
+});
+afterAll(async () => {
+  await db.stop();
+});
 
 function post(app: any, tenantId: string, body: object, secret = 'hook-secret-0123456') {
   const payload = JSON.stringify(body);
   return app.inject({
-    method: 'POST', url: '/events', payload,
-    headers: { 'content-type': 'application/json', 'x-techbriff-tenant': tenantId, 'x-techbriff-signature': signSha256(payload, secret) },
+    method: 'POST',
+    url: '/events',
+    payload,
+    headers: {
+      'content-type': 'application/json',
+      'x-techbriff-tenant': tenantId,
+      'x-techbriff-signature': signSha256(payload, secret),
+    },
   });
 }
 
-const ev = (o: object = {}) => ({ eventId: 'ord_1_dispatched', type: 'order.dispatched', phone: '(11) 99999-9999', occurredAt: '2026-11-09T15:00:00Z', data: { orderNumber: '1' }, ...o });
+const ev = (o: object = {}) => ({
+  eventId: 'ord_1_dispatched',
+  type: 'order.dispatched',
+  phone: '(11) 99999-9999',
+  occurredAt: '2026-11-09T15:00:00Z',
+  data: { orderNumber: '1' },
+  ...o,
+});
 
 describe('POST /events', () => {
   it('rejects unknown tenant, inactive tenant and bad signature with 401', async () => {
@@ -68,7 +85,11 @@ describe('POST /events', () => {
 
   it('answers 503 and forgets the event when the queue is down, so the app can retry', async () => {
     const t = await makeTenant(db.pool);
-    const boss = { send: async () => { throw new Error('db down'); } };
+    const boss = {
+      send: async () => {
+        throw new Error('db down');
+      },
+    };
     const app = buildServer(makeDeps(db.pool, { boss: boss as any }));
     expect((await post(app, t.id, ev({ eventId: 'retry_me' }))).statusCode).toBe(503);
     const rows = await db.pool.query("SELECT 1 FROM events WHERE tenant_id=$1 AND event_id='retry_me'", [t.id]);
