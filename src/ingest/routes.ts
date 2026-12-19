@@ -4,7 +4,7 @@ import type { Deps } from '../server.js';
 import { getTenant } from '../tenants/repo.js';
 import { verifySha256 } from '../lib/hmac.js';
 import { normalizePhone } from '../lib/phone.js';
-import { QUEUES } from '../queue.js';
+import { QUEUES, notifyGroupId } from '../queue.js';
 import { EVENT_TYPES } from './events.js';
 
 export { EVENT_TYPES };
@@ -44,7 +44,13 @@ export function ingestRoutes(app: FastifyInstance, deps: Deps) {
     );
     if (r.rows[0]) {
       try {
-        await deps.boss.send(QUEUES.notify, { eventRowId: r.rows[0].id });
+        // Grupo por tenant + telefone (R5): os avisos do mesmo cliente são
+        // processados um por vez, na ordem de publicação.
+        await deps.boss.send(
+          QUEUES.notify,
+          { eventRowId: r.rows[0].id },
+          { group: { id: notifyGroupId(tenant.id, phone) } },
+        );
       } catch {
         await deps.pool.query('DELETE FROM events WHERE id = $1', [r.rows[0].id]).catch(() => {});
         return reply.code(503).send({ error: 'indisponivel_tente_novamente' });

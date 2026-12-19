@@ -47,7 +47,23 @@ describe('POST /events', () => {
     const rows = await db.pool.query('SELECT id, payload, status FROM events WHERE tenant_id=$1', [t.id]);
     expect(rows.rowCount).toBe(1);
     expect(rows.rows[0].payload.phone).toBe('+5511999999999');
-    expect(boss.sent).toEqual([{ name: 'notify', data: { eventRowId: rows.rows[0].id }, options: undefined }]);
+    expect(boss.sent).toEqual([
+      { name: 'notify', data: { eventRowId: rows.rows[0].id }, options: { group: { id: `${t.id}:+5511999999999` } } },
+    ]);
+  });
+
+  it('groups notify jobs by tenant and phone, so one customer’s notices stay in order', async () => {
+    const t = await makeTenant(db.pool);
+    const boss = fakeBoss();
+    const app = buildServer(makeDeps(db.pool, { boss: boss as any }));
+    expect((await post(app, t.id, ev({ eventId: 'e1' }))).statusCode).toBe(202);
+    expect((await post(app, t.id, ev({ eventId: 'e2', phone: '(11) 98888-7777' }))).statusCode).toBe(202);
+    expect((await post(app, t.id, ev({ eventId: 'e3' }))).statusCode).toBe(202);
+    expect(boss.sent.map((j: any) => j.options)).toEqual([
+      { group: { id: `${t.id}:+5511999999999` } },
+      { group: { id: `${t.id}:+5511988887777` } },
+      { group: { id: `${t.id}:+5511999999999` } },
+    ]);
   });
 
   it('answers 503 and forgets the event when the queue is down, so the app can retry', async () => {

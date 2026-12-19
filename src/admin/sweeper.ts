@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
-import { QUEUES } from '../queue.js';
+import { QUEUES, notifyGroupId } from '../queue.js';
 
 // Um claim é considerado travado quando o worker que o pegou não concluiu
 // dentro do lease. O processamento mais longo (resposta da IA, com o
@@ -17,7 +17,7 @@ export type SweeperResult = {
 };
 
 function notifyGroup(tenantId: string, phone: string | null): string {
-  return phone ? `${tenantId}:${phone}` : tenantId;
+  return phone ? notifyGroupId(tenantId, phone) : tenantId;
 }
 
 /**
